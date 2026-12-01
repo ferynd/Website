@@ -12,9 +12,10 @@ Living stage file for a takeover. Muse, or any later orchestrator, reads this be
 
 - Use a feature branch or worktree. Never commit on `main` or on a branch the user is actively using.
 - One independent review is required, separate from the coding agent, at the exact head SHA.
-- The parent merges by squash with a SHA guard after that review, once every required check is green and the PR has no conflicts. The orchestrator does not merge.
+- The lead orchestrator merges by squash with a SHA guard after that review, once every required check is green and the PR has no conflicts (James's standing auto-merge approval, 2026-11-09).
 - A merge to `main` auto-deploys the Cloudflare Worker `jamesberto-website`. Never run a manual deploy.
 - Model order: Claude plans; Codex implements, then Grok, then Gemini. Claude implements only as a last resort.
+- Pin the model and effort on every agent dispatch. Never rely on a CLI default model. Use the lowest tier that fits the task, and record the model and effort used in the PR body.
 - Codex GitHub review is the default. If Codex is unavailable, use Grok, then Gemini. Do not wait for a second review after one independent reviewer approves the exact head.
 - Use subscriptions only. Do not add paid API keys. Paid OpenAI stays off.
 
@@ -29,6 +30,20 @@ These need James's explicit approval. Report the blocker instead of bypassing it
 - Firestore rules, index, or Auth deploys
 - Production enablement for #61 Part B and #64 Part B. Branch code with the write flags left false is allowed. The census exception does not approve #60's writer flag.
 
+## Operating discipline
+
+- Planning lives in shared records, not in one bot's memory: this file's Stage log, the backlog files, per-batch reports under docs/nutrition/, and the issue #215 question log. Write briefs that are self-contained, so a fresh agent never has to re-derive context.
+- Keep PRs scoped to their item. No unrelated refactors or drive-by cleanups. Reviewers flag diff growth the item does not explain.
+- Report at milestones and on change, not on a drip. The only standing poll is Pumpkin's hourly sweep, and it runs only while Pumpkin leads.
+
+## Handing over
+
+- One lead orchestrator at a time. Takeovers happen only when James directs one; a usage reset never moves control by itself. The current lead finishes or parks its open item first, and starts nothing new after posting its handoff.
+- The handoff is a note in the Website chat (or a pinned issue comment) naming the main SHA, open PRs and their head SHAs, anything in flight, the next steps, and the next issue #215 question number. The Stage log row rides the next real PR; the log is append-only and a late row is normal.
+- The incoming lead confirms by quoting the main SHA and the open PR heads before starting work. If the outgoing lead cannot write a note, the incoming lead rebuilds state from GitHub (open PRs, heads, branches, the latest #215 question number) instead of waiting.
+- The idle bot does not open, change, or merge repo work, except on James's direct ask. It may review at the exact head when the lead asks; reviews do not touch branches.
+- If the two bots cannot settle a process question, it goes to James in the Website chat.
+
 ## Nutrition architecture
 
 External assistants produce structured ingredient lists. The site does library matching, fitting, calculation, and storage. Unknown is never zero. Native OCR and paid AI stay deferred at #71.
@@ -37,25 +52,21 @@ Contracts: [overview](nutrition/README.md), [workflow](nutrition/workflow.md), [
 
 ## Current stage
 
-As of 2026-11-09 17:45 CT. Verify heads before relying on this section.
+As of 2026-12-01. Verify heads before relying on this section.
 
-Merged on `main` (`3b74f76`): #185 through #198, including #196 (#69 search and review), #197, and #198. #69 private add, edit, and save stay #69 Part B.
+Main is `fd21668`. The parent (Pumpkin) has led orchestration since the 2026-11-09 takeover. Grok's usage reset on 2026-11-13 and James kept Pumpkin leading then; on 2026-12-01 he authorized handing the lead back to Grok Bot once process alignment is confirmed, and lifted the Claude freeze, so Claude is available as planner again. The handback follows the Handing over section above.
 
-Muse holds orchestration until Friday, November 13, 2026, 3:11 PM CT. The parent orchestrator resumes after that.
+The curated catalog stands at 469 profiles. The A lane and the third-pass H lane are complete: all 326 third-pass approved pairs are published (PR #250 closed the lane with the beef tallow and lard holds). Both write flags stay false, and legacy food and diary writes stay v1.
+
+Next, in rough order:
+
+1. Planner efficiency upgrade (brief ready): configurable batch cap, published-id exclusion, index caching, resumable planning. The A1 replay invariant, batch `rb-de5702452450983345068f40` from an empty store, must hold.
+2. V5 live beta run against `jlb-calorietracker-beta` (Spark plan; Firebase added 2026-11-10; Firestore setup in progress). The G2 meal-save decision is James's.
+3. #60 Part B: parked and approval-gated. ANSWER Q-011 said proceed with changes, not ready for production writes; downgrade protection, a typed backup, and beta evidence are required before any flag flip.
+4. Catalog pools: 233 adjudication-held items, plus pomegranate arils and extra virgin olive oil (approved but held at import), and 259 unresolved items; each needs new evidence before a new batch. The 123 branded manifest items need a non-USDA research track.
+5. #61 Part B and #64 Part B branch work, emulator or fixtures only. #68 and #71 stay deferred.
 
 The parent finished the read-only census of `jlb-calorietracker` on 2026-11-09 about 16:32 CT. Aggregates: 609 documents backed up off-repo; 1 user; 191 food documents, all v1; 0 v2 food documents; 0 non-numeric legacy foods; 0 food id collisions; 417 daily entries; 3200 food elements; 0 element collisions; largest entry 8257 bytes; 1 recipe; 0 confirmed links; 0 export refs; 2 timestamp fields. The in-memory restore passed. The backup used REST and a CLI token, so integer versus double was not kept. Take a fresh Admin SDK backup before any migration. Script bugs are #80. Do not query production again. Do not treat the census as permission to flip a write flag.
-
-The plan is [the 2026-11-09 requirements review](nutrition/REQUIREMENTS_REVIEW_2026-11-09.md). #72 is PR #199 and is in review. Next code, with both write flags false:
-
-1. #72 yield, water, fat, and retention. In review on #199. Do not start a second copy.
-2. #73 research evidence on the applied draft.
-3. #74 honest lookup status, with no live call.
-4. #78 beta tab label and explicit abandon copy.
-5. #75 remaining doc compatibility notes.
-6. #69 Part B and #64 Part B in branches, emulator or fixtures only.
-7. #76 local-fixture dry-run report, and #77 aggregate counts from a foods-only extract the parent keeps outside the checkout. Do not commit names, ids, paths, or nutrient values.
-
-Still unapproved: live FDC, catalog import, rules deploys, either write flag, production saves, #68 production smoke, and #71. Do not flip `NUTRIENT_V2_WRITES_ENABLED` to carry beta detail. Legacy food and diary writes stay v1.
 
 Ignore docs PRs #159 and #166.
 
@@ -226,6 +237,7 @@ Append a row at each milestone (PR opened, review sent, review clean, merged). D
 | 2026-11-14 | Dependabot actions/setup-java 6.1.0 to 6.2.0 merged | #247 | `aa8358781397423f255a98c76fcf6f9815859da0` (main) | Squash-merged to main as `aa83587`. Single pinned CI workflow change, all 10 checks green, disclosed orchestrator independent review at the exact head, under the standing auto-merge rule. Catalog unchanged at 467. (Recorded in the held-fats import branch, append-only.) | None. |
 | 2026-11-20 | Dependabot actions/setup-java 6.2.0 to 6.3.0 merged | #249 | `6a1b3fd52533fc0fc0daadd9a2f3a887dec65d3b` (main) | Squash-merged to main as `6a1b3fd` once the final check completed. Single pinned CI workflow change, all checks green, under the standing auto-merge rule. Catalog unchanged at 467. (Recorded in the held-fats import branch, append-only.) | None. |
 | 2026-12-01 | #63 held-fats import (H lane fully closed) | #250 | this branch's head | Committed on `pumpkin/calorie-tracker-63-fats-import` from `6a1b3fd`; pushed, PR #250 opened. The 2 ids are the H lane's only holds: `beef-tallow-as-sold` (approved-326 position 100, held in H4) and `lard-as-sold` (position 108, held in H5), both SR Legacy 2018-04 (171400 "Fat, beef tallow", 171401 "Lard"), held solely as registry-cap pipeline rejections at 902 kcal per 100 g over the former 900 hard maximum and retried under PR #248 (hard maximum 910, review above 900). Each pair rejoined exactly to its original candidate entry in bundle `gemini-bundle-2026-11-11-68e79c05f0c7`, passed the pinned-record checks and the five-core-field preflight (three uncoded source-zero core rows each: protein, carbohydrate, sodium; energy NC-coded from row 1008), and passed the amended hard-maximum check with 0 over-cap rows; each energy row took the review-flagged path. 2 reviewed match entries appended (reviewer `pumpkin-fats-import`; existing 467 byte-unchanged as a prefix). Service-layer run on a fresh store `~/workspace/private-data/fatsstore-import` (no `plan`), batch `rb-a8a6a82f98ba237a08d6383f`, pass `rp-57643dcc4103ab6ae8d873bd`: 2 valid, 0 errors, 2 warnings (the 902 kcal review flag, one per id; each acknowledged with a documented reason); hash-bound approval; two stagings byte-identical (6 files, tree SHA-256 `b023c43e...c1ce`); full pipeline rerun 2 jobs, no duplicates. V4: published 467 and staged 2 with 0 defects; combined 469 profiles, 0 defects; `verifyAppendOnly` 0 defects, preserved 467, added exactly the 2 ids; combine rerun identical. Field replay 77 checked, 0 mismatches. Coverage: 134 cells, 79 resolved, 55 unknown, 0 unexamined; measured 1, calculated 4, source_reported 70, assumed_zero 4; no core field missing. Count pins 467 to 469 (ingredientCatalog.test.js, catalogIntegrity.test.ts). All 326 third-pass approved pairs are now published; the H lane is fully closed with no holds remaining. Ladder stays at 25. [Report](nutrition/population-batch-fats-import.md). Both write flags false. | Independent review at the exact head and green CI before merge. |
+| 2026-12-01 | Orchestrator handoff doc refresh (operating discipline, handing over, current stage) | this PR | this branch's head | Committed on `pumpkin/docs-orchestrator-refresh` from `fd21668`. Working rules now name the lead orchestrator as the merger under James's standing auto-merge approval and add the model pinning rule (pin model and effort, lowest tier that fits, record both in the PR body). New Operating discipline and Handing over sections: shared planning records, PR scope rule, report on change, one lead at a time, James-directed takeovers with no automatic switchback on a usage reset, chat-note handoffs with the Stage log row riding the next PR, the incoming lead confirming by quoting the main SHA and open PR heads, and the idle bot reviewing only when asked. Current stage refreshed from 2026-11-09 to 2026-12-01 (Pumpkin lead, Grok handback authorized, Claude freeze lifted, catalog 469, queue updated); the 2026-11-09 census paragraph is kept verbatim. Process points were reviewed by Claude before drafting (2026-12-01). No code, catalog, or flag changes. | Independent review at the exact head and green CI before merge. |
 
 ## Logins and setup
 
