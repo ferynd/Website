@@ -12,7 +12,7 @@ import { assertCuratedMatchTable, buildReviewPacket } from '../../public/shared/
 import { stageCatalog } from '../../public/shared/nutrition/research/stagedCatalog.js';
 import type { ResearchJob } from '../../public/shared/nutrition/research/researchJob.js';
 import type { ResearchJobStore, SourceCache, ResearchAdapter, FetchResearchAdapter } from '../../public/shared/nutrition/research/researchPorts.js';
-import { readManifest, selectNextBatch, stateToDims } from './manifestReader';
+import { readManifest, selectNextBatch, stateToDims, waveOf } from './manifestReader';
 import { readMatchTable, validateMatchTable, matchFor } from './matchTable';
 import { createFileResearchStore, createFileSourceCache, assertLocalPath } from './fileResearchStore';
 import { indexBulk, createFdcBulkAdapter } from './fdcBulkReader';
@@ -67,7 +67,7 @@ export async function researchCli(args: string[], { output = (v: unknown) => pro
     if (!COMMANDS.includes(command))
         throw new Error('Expected plan/index/run/retry/validate/review/stage/coverage/suggest/packet/import-packet');
     const flags: Record<string, string | boolean> = {};
-    const booleanFlags = ['write', 'live', 'attest', 'include-label-evidence'];
+    const booleanFlags = ['write', 'live', 'attest', 'include-label-evidence', 'include-published'];
     const valueFlags = ['store', 'out', 'wave', 'max', 'batch', 'job', 'source', 'input', 'file', 'dataset', 'manifest-id', 'reviewer', 'hash', 'ack', 'decide', 'release', 'fields', 'verify-source'];
     for (let i = 1; i < argv.length; i++) {
         const flag = argv[i].replace(/^--/, '');
@@ -121,7 +121,15 @@ export async function researchCli(args: string[], { output = (v: unknown) => pro
     let result: unknown;
     switch (command) {
         case 'plan': {
-            const next = selectNextBatch(entries, jobs, { wave: str('wave'), max: Number(str('max') || 25) });
+            const wave = str('wave');
+            const includePublished = flags['include-published'] === true;
+            // Historical batches are reproduced with --include-published. By
+            // default, match-table ids are skipped even when the store has no job.
+            const publishedIds = includePublished ? undefined : matches.map(entry => entry.manifestId);
+            const published = new Set(publishedIds || []);
+            const active = new Set(jobs.map(job => job.target.manifestId));
+            const excludedPublishedCount = includePublished ? 0 : entries.filter(entry => (!wave || waveOf(entry) === wave) && !active.has(entry.id) && published.has(entry.id)).length;
+            const next = selectNextBatch(entries, jobs, { wave, max: Number(str('max') || 25), publishedIds });
             const parentBatchId = await parentBatchIdFor({ priority: next[0]?.priority, category: next[0]?.category, manifestIds: next.map(e => e.id) });
             const fields = str('fields')?.split(',') || '*';
             const planRelease = planReleaseFor(next.map(e => e.id), matches, str('release') || pin?.release);
@@ -131,7 +139,7 @@ export async function researchCli(args: string[], { output = (v: unknown) => pro
                 const { dims, needsReview } = stateToDims(e.state);
                 planned.push(await service.enqueue({ parentBatchId, passId, sourceRelease: planRelease, fields, target: { ...e, manifestId: e.id, canonicalName: e.name, dims, needsReview, catalogState: e.state } }));
             }
-            result = { dryRun: !flags.write, parentBatchId, sourceRelease: planRelease, jobs: planned };
+            result = { dryRun: !flags.write, parentBatchId, sourceRelease: planRelease, excludedPublishedCount, jobs: planned };
             break;
         }
         case 'index': {

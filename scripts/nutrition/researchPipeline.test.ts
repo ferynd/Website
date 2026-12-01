@@ -3,10 +3,10 @@ import { mkdtemp, readFile, writeFile, symlink, rm, readdir } from 'node:fs/prom
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { readManifest, validateManifest, stateToDims, selectNextBatch, waveOf } from './manifestReader';
+import { readManifest, validateManifest, stateToDims, selectNextBatch, waveOf, PLANNER_MAX_BATCH, type ManifestEntry } from './manifestReader';
 import { parentBatchIdFor } from '../../public/shared/nutrition/research/researchJob.js';
 import { readMatchTable, validateMatchTable } from './matchTable';
-import { readPinnedBulk, auditPinnedBulk, indexBulk, bulkCacheKey, createFdcBulkAdapter } from './fdcBulkReader';
+import { readPinnedBulk, auditPinnedBulk, indexBulk, bulkCacheKey, bulkDatasetMarkerKey, BULK_INDEX_SCHEMA_VERSION, createFdcBulkAdapter } from './fdcBulkReader';
 import { createFileResearchStore, createFileSourceCache, assertLocalPath } from './fileResearchStore';
 import { createMemorySourceCache, createMemoryResearchStore } from '../../public/shared/nutrition/research/memoryResearchStore.js';
 import { createResearchService } from '../../public/shared/nutrition/research/researchService.js';
@@ -73,6 +73,48 @@ it('plans wave A as the usda-first lane: A1 on an empty store, then exactly the 
         jobs = [...jobs, ...next.map(e => ({ target: { manifestId: e.id } }))];
     }
     expect(new Set(jobs.map(j => j.target.manifestId)).size).toBe(225);
+});
+function syntheticEntries(count: number): ManifestEntry[] {
+    return Array.from({ length: count }, (_, index) => ({
+        id: `item-${String(index).padStart(4, '0')}`,
+        name: `Item ${index}`,
+        category: 'produce',
+        kind: 'generic',
+        state: 'raw',
+        priority: 1,
+        sourceStrategy: 'usda-first',
+        status: 'queued',
+    }));
+}
+it('clamps the planner batch to PLANNER_MAX_BATCH and keeps the default at 25', () => {
+    const entries = syntheticEntries(250);
+    expect(PLANNER_MAX_BATCH).toBe(500);
+    expect(selectNextBatch(entries, [], { max: 200 })).toHaveLength(200);
+    expect(selectNextBatch(entries, [], { max: 200 }).map(entry => entry.id)).toEqual(entries.slice(0, 200).map(entry => entry.id));
+    expect(selectNextBatch(entries, [], { max: 10000 })).toHaveLength(250);
+    expect(selectNextBatch(entries, [], {})).toHaveLength(25);
+    expect(selectNextBatch(entries, [], { max: 25 })).toHaveLength(25);
+});
+it('skips a published id with no job, and keeps A1-A3 ids when those published ids are already job-covered', async () => {
+    const entries = syntheticEntries(5);
+    const published = ['item-0002'];
+    expect(selectNextBatch(entries, [], { max: 5, publishedIds: published }).map(entry => entry.id)).toEqual(['item-0000', 'item-0001', 'item-0003', 'item-0004']);
+    expect(selectNextBatch(entries, [], { max: 5, publishedIds: new Set(published) }).some(entry => entry.id === 'item-0002')).toBe(false);
+    // Library override: omit publishedIds and the same id is eligible again.
+    expect(selectNextBatch(entries, [], { max: 5 }).map(entry => entry.id)).toContain('item-0002');
+    const manifest = await readManifest();
+    const a1 = selectNextBatch(manifest, [], { wave: 'A', max: 25 });
+    expect(await batchIdOf(a1)).toBe('rb-de5702452450983345068f40');
+    const a1Jobs = a1.map(entry => ({ target: { manifestId: entry.id } }));
+    const a2 = selectNextBatch(manifest, a1Jobs, { wave: 'A', max: 25, publishedIds: a1.map(entry => entry.id) });
+    expect(a2.map(entry => entry.id)).toEqual(A2_IDS);
+    expect(await batchIdOf(a2)).toBe('rb-c61cabe465685a29a02ff753');
+    const jobs = [...a1Jobs, ...a2.map(entry => ({ target: { manifestId: entry.id } }))];
+    const covered = jobs.map(job => job.target.manifestId);
+    const a3 = selectNextBatch(manifest, jobs, { wave: 'A', max: 25 });
+    const a3WithPublished = selectNextBatch(manifest, jobs, { wave: 'A', max: 25, publishedIds: covered });
+    expect(a3WithPublished.map(entry => entry.id)).toEqual(a3.map(entry => entry.id));
+    expect(await batchIdOf(a3WithPublished)).toBe(await batchIdOf(a3));
 });
 it('ships a validated match table and requires reviewed unique matches or shared-source justification', async () => {
     // The shipped table carries the reviewed entries of the latest completed
@@ -151,6 +193,42 @@ it('indexes all valid Foundation rows, reports malformed rows, and rejects dupli
     await expect(indexBulk(file, pin, createMemorySourceCache())).rejects.toThrow('Duplicate food ID');
     pin.sha256 = 'sha256:' + '0'.repeat(64);
     await expect(indexBulk(file, pin, createMemorySourceCache())).rejects.toThrow('checksum');
+});
+it('reports an index cache hit for the same dataset checksum and re-indexes when the file changes', async () => {
+    const root = await dir(), file = path.join(root, 'bulk.json');
+    const food = JSON.parse(await readFile(fixture, 'utf8'));
+    const cache = await createFileSourceCache(root);
+    const write = async (foods: unknown[]) => {
+        await writeFile(file, JSON.stringify({ foods }));
+        return 'sha256:' + createHash('sha256').update(await readFile(file)).digest('hex');
+    };
+    const pin = { id: 'fixture', release: 'fixture-v1', sha256: await write([food]), fixtureOnly: true };
+    // An old store has the record and no dataset checksum, so the first index parses.
+    await cache.set(`fdc_bulk:${pin.release}:${food.fdcId}`, food);
+    const missed = await indexBulk(file, pin, cache);
+    expect(missed).toMatchObject({ count: 1, total: 1, skippedRecords: 0, indexCache: 'miss', message: 'indexed' });
+    const hit = await indexBulk(file, pin, cache);
+    expect(hit.message).toBe('index cache hit');
+    expect(hit.indexCache).toBe('hit');
+    expect(hit.count).toBe(missed.count);
+    expect(hit.total).toBe(missed.total);
+    expect(hit.skippedRecords).toBe(missed.skippedRecords);
+    // A checksum-only marker from an older parser is not a hit.
+    await cache.set(bulkDatasetMarkerKey(pin), {
+        datasetSha256: pin.sha256, count: 99, total: 99, skippedRecords: 0, skippedFdcIds: [], failureCategories: {},
+    });
+    const stale = await indexBulk(file, pin, cache);
+    expect(stale.indexCache).toBe('miss');
+    expect(stale.message).toBe('indexed');
+    expect(stale.count).toBe(1);
+    expect(BULK_INDEX_SCHEMA_VERSION).toBe(1);
+    const changed = { ...food, fdcId: food.fdcId + 1 };
+    pin.sha256 = await write([food, changed]);
+    const reindexed = await indexBulk(file, pin, cache);
+    expect(reindexed.indexCache).toBe('miss');
+    expect(reindexed.message).not.toBe('index cache hit');
+    expect(reindexed).toMatchObject({ count: 2, total: 2 });
+    expect((await cache.get(`fdc_bulk:${pin.release}:${changed.fdcId}`))?.data.fdcId).toBe(changed.fdcId);
 });
 
 it('audits a mixed bulk file per record, value-free, while the strict reader still aborts', async () => {

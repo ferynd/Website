@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { readPinnedBulk } from './fdcBulkReader';
-import { suggestCandidates, suggestFromBulk, suggestionTokens } from './matchSuggest';
+import { CATALOG_SYNONYMS, CATEGORY_RELEVANCE_WEIGHT, foldPlural, suggestCandidates, suggestFromBulk, suggestionTokens } from './matchSuggest';
 import { researchCli } from './researchCli';
 const temp: string[] = [];
 afterEach(async () => { await Promise.all(temp.splice(0).map(p => rm(p, { recursive: true, force: true }))); });
@@ -39,4 +39,74 @@ it('suggest stays review-only and returns no candidates without a pinned file', 
     expect(result).toMatchObject({ reviewOnly: true, dataset: null, candidates: [], skippedRecords: 0 });
     // Suggestion output never edits the reviewed match table.
     expect(await readFile('docs/nutrition/source-match-table.json', 'utf8')).toBe(tableBefore);
+});
+it('folds ies, es, and trailing s symmetrically, and does not stem the exception list', () => {
+    expect(foldPlural('berries')).toBe('berry');
+    expect(foldPlural('tomatoes')).toBe('tomato');
+    expect(foldPlural('olives')).toBe('olive');
+    expect(foldPlural('molasses')).toBe('molasses');
+    expect(foldPlural('hummus')).toBe('hummus');
+    expect(foldPlural('asparagus')).toBe('asparagus');
+    const foods = [
+        { fdcId: 1, description: 'Cherries, tart', dataType: 'Foundation' },
+        { fdcId: 2, description: 'Tomatoes, red, ripe', dataType: 'SR Legacy' },
+        { fdcId: 3, description: 'Asparagus, raw', dataType: 'Foundation' },
+    ];
+    // "cherry" is not a prefix of "cherries"; the fold is what matches them.
+    expect(suggestCandidates({ name: 'Cherry' }, foods).map(candidate => candidate.fdcId)).toContain(1);
+    expect(suggestCandidates({ name: 'Tomato' }, foods).map(candidate => candidate.fdcId)).toContain(2);
+    expect(suggestCandidates({ name: 'Asparagus' }, foods).map(candidate => candidate.fdcId)).toEqual([3]);
+});
+it('scores manifest aliases and the built-in synonym map', () => {
+    const foods = [
+        { fdcId: 1, description: 'Chickpeas, canned, drained', dataType: 'SR Legacy' },
+        { fdcId: 2, description: 'Soft drink, cola', dataType: 'Foundation' },
+        { fdcId: 3, description: 'Scallions, raw', dataType: 'Foundation' },
+        { fdcId: 4, description: 'Soft cheese', dataType: 'Foundation' },
+        { fdcId: 5, description: 'Sports drink', dataType: 'Foundation' },
+        { fdcId: 6, description: 'Coriander seeds', dataType: 'SR Legacy' },
+        { fdcId: 7, description: 'Coriander leaves, raw', dataType: 'Foundation' },
+    ];
+    expect(suggestionTokens({ name: 'Lentil', aliases: ['boiled'] })).toEqual(expect.arrayContaining(['lentil', 'boiled']));
+    expect(CATALOG_SYNONYMS).toEqual(expect.arrayContaining([
+        expect.arrayContaining(['soda', 'soft drink']),
+        expect.arrayContaining(['cilantro', 'coriander leaves']),
+        expect.arrayContaining(['garbanzo', 'chickpea']),
+        expect.arrayContaining(['aubergine', 'eggplant']),
+        expect.arrayContaining(['courgette', 'zucchini']),
+        expect.arrayContaining(['spring onion', 'scallion']),
+    ]));
+    expect(suggestCandidates({ name: 'Garbanzo' }, foods).map(candidate => candidate.fdcId)).toEqual([1]);
+    // "soft" and "drink" are not tokens. Only the whole phrase, including a plural last word, hits.
+    expect(suggestCandidates({ name: 'Soda' }, foods).map(candidate => candidate.fdcId)).toEqual([2]);
+    expect(suggestCandidates({ name: 'Soda' }, [{ fdcId: 8, description: 'Soft drinks, cola', dataType: 'Foundation' }]).map(candidate => candidate.fdcId)).toEqual([8]);
+    expect(suggestCandidates({ name: 'Spring onion' }, foods).map(candidate => candidate.fdcId)).toEqual([3]);
+    expect(suggestCandidates({ name: 'Cilantro' }, foods).map(candidate => candidate.fdcId)).toEqual([7]);
+    expect(suggestionTokens({ name: 'Soda' })).toEqual(['soda']);
+});
+it('adds a category bonus smaller than one identity-token hit', () => {
+    const foods = [
+        { fdcId: 1, description: 'Apple, raw', dataType: 'Foundation' },
+        { fdcId: 2, description: 'Apple, fruit snack', dataType: 'Foundation' },
+        { fdcId: 3, description: 'Fruit snack', dataType: 'Foundation' },
+        { fdcId: 4, description: 'Apple sauce, fruit', dataType: 'SR Legacy' },
+    ];
+    const ranked = suggestCandidates({ name: 'Apple sauce', category: 'fruits' }, foods);
+    expect(ranked.map(candidate => candidate.fdcId)).toEqual([4, 2, 1]);
+    expect(ranked.find(candidate => candidate.fdcId === 4)?.score).toBe(2 + CATEGORY_RELEVANCE_WEIGHT);
+    expect(ranked.find(candidate => candidate.fdcId === 2)?.score).toBe(1 + CATEGORY_RELEVANCE_WEIGHT);
+    expect(ranked.find(candidate => candidate.fdcId === 1)?.score).toBe(1);
+    expect(CATEGORY_RELEVANCE_WEIGHT).toBeLessThan(1);
+});
+it('breaks equal scores by coverage, then Foundation before SR Legacy, then fdcId', () => {
+    const foods = [
+        { fdcId: 30, description: 'Chickpea, raw', dataType: 'SR Legacy', foodNutrients: [{ amount: 1 }, { amount: 2 }, { amount: 3 }] },
+        { fdcId: 20, description: 'Chickpea, raw', dataType: 'Foundation', foodNutrients: [{ amount: 1 }] },
+        { fdcId: 10, description: 'Chickpea, raw', dataType: 'Foundation', foodNutrients: [{ amount: 1 }] },
+        { fdcId: 5, description: 'Chickpea, raw', dataType: 'SR Legacy', foodNutrients: [{ amount: 1 }] },
+    ];
+    const order = () => suggestCandidates({ name: 'Chickpea' }, foods).map(candidate => candidate.fdcId);
+    const first = order();
+    expect(first).toEqual([30, 10, 20, 5]);
+    expect(order()).toEqual(first);
 });

@@ -42,14 +42,23 @@ export async function readManifest(file = 'docs/nutrition/ingredient-catalog.jso
 // Branded entries stay in E. coverageReport groups by this same function, so
 // its wave:* counts follow the planner's lanes.
 export function waveOf(e: ManifestEntry) { return e.kind === 'branded' ? 'E' : e.sourceStrategy !== 'usda-first' ? 'D' : e.priority === 1 ? 'A' : e.priority === 2 ? 'B' : 'C'; }
+/**
+ * Upper bound for one planner batch. The default `max` stays 25, so existing
+ * callers are unchanged; a larger `--max` is clamped here and never throws.
+ */
+export const PLANNER_MAX_BATCH = 500;
 export function selectNextBatch(entries: ManifestEntry[], jobs: {
     target: {
         manifestId?: string;
     };
-}[] = [], { wave, max = 25 }: {
+}[] = [], { wave, max = 25, publishedIds }: {
     wave?: string;
     max?: number;
+    /** Manifest ids already published. Excluded even when no job exists. */
+    publishedIds?: Iterable<string>;
 } = {}) {
     const active = new Set(jobs.map(j => j.target.manifestId));
-    return entries.filter(e => (!wave || waveOf(e) === wave) && !active.has(e.id)).sort((a, b) => a.priority - b.priority || a.category.localeCompare(b.category) || a.id.localeCompare(b.id)).slice(0, Math.max(1, Math.min(25, max)));
+    const published = new Set(publishedIds || []);
+    const limit = Math.max(1, Math.min(PLANNER_MAX_BATCH, max));
+    return entries.filter(e => (!wave || waveOf(e) === wave) && !active.has(e.id) && !published.has(e.id)).sort((a, b) => a.priority - b.priority || a.category.localeCompare(b.category) || a.id.localeCompare(b.id)).slice(0, limit);
 }
