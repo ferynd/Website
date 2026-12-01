@@ -2,10 +2,11 @@ import { createCuratedCatalogSource } from '../../../shared/nutrition/ingredient
 import { openProfileCache } from '../../../shared/nutrition/profileCache.js';
 import { clearWorkspaceDraft, readWorkspaceDraft, writeWorkspaceDraft } from '../../../shared/nutrition/importWorkspaceDraft.js';
 import { getIngredientStore } from '../services/ingredientStore.js';
+import { getMealStore } from '../services/mealStore.js';
 import { IMPORT_WORKSPACE_ENABLED } from '../../../shared/nutrition/capabilities.js';
 import {
     applyResearchResponse, calculateWorkspace, cancelWorkspace, confirmWorkspace, createWorkspace, fitWorkspace, importWorkspaceInput, instructionsWorkspace,
-    lookupWorkspace, matchWorkspace, packetCopy, packetWorkspace, reviewWorkspace, saveWorkspace, WORKSPACE_STAGES, WORKSPACE_UNCHANGED_NOTICE,
+    lookupWorkspace, matchWorkspace, packetCopy, packetWorkspace, reviewWorkspace, saveWorkspace, workspaceSavePorts, WORKSPACE_STAGES, WORKSPACE_UNCHANGED_NOTICE,
 } from '../../../shared/nutrition/importWorkspace.js';
 import { activateTab } from './dashboard.js';
 
@@ -175,7 +176,7 @@ export function wireImportWorkspace(getUid) {
         return reviewWorkspace(fitted.workspace);
     }));
     document.getElementById('import-export')?.addEventListener('click', () => run(async current => {
-        const result = await saveWorkspace(current);
+        const result = await saveWorkspace(current, await workspaceSavePorts(getMealStore));
         // Even if saving failed (including store_unavailable), the reviewed export stays copyable.
         const fallback = result.workspace?.exportCopy?.text ?? result.exportCopy?.text;
         if (!result.committed && !result.workspace?.committed && typeof fallback === 'string') await copyText(fallback);

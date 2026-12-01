@@ -3,7 +3,7 @@ export const WORKSPACE_STAGES: readonly string[];
 /** Exactly `Your existing foods and diary were not changed.` */
 export const WORKSPACE_UNCHANGED_NOTICE: 'Your existing foods and diary were not changed.';
 /** The export-only save reason; states that the meal was not logged to the diary. */
-export const WORKSPACE_SAVE_REASON: 'Export only until ingredient and nutrient writes are approved. This meal was not logged to the diary.';
+export const WORKSPACE_SAVE_REASON: 'Export only until ingredient and meal writes are approved. This meal was not logged to the diary.';
 export function createWorkspace(ownerUid: string): any;
 export function importWorkspaceInput(workspace: any, input: any, options?: { kind?: string }): any;
 export function correctWorkspaceLine(workspace: any, lineId: string, patch: any): any;
@@ -30,8 +30,11 @@ export function calculateWorkspace(workspace: any): any;
 export function fitWorkspace(workspace: any): any;
 export function reviewWorkspace(workspace: any): any;
 export function instructionsWorkspace(): any;
+/** While save is off, returns `{}` without calling `loadStore`. While save is on, returns `{ store }` or `{}` if `loadStore` fails. */
+export function workspaceSavePorts(loadStore: () => Promise<unknown>): Promise<{ store?: unknown }>;
 /**
- * Save off (either write flag false): a synchronous export-only result with `committed: false` and
+ * Save off (ingredient writes or meal writes false; nutrient v2 is not part of the gate): a synchronous
+ * export-only result with `committed: false` and
  * `save: { available: false, logged: false, reason: WORKSPACE_SAVE_REASON }`.
  * Save on: a Promise of the commit result. With `ports.store` it builds the meal snapshot and calls
  * `ports.store.saveMealVersion()` once (`committed`, `deduped`, `mealRef`, `logged: false`); failures resolve

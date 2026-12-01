@@ -1,4 +1,4 @@
-import { IMPORT_WORKSPACE_ENABLED, INGREDIENT_STORE_WRITES_ENABLED, NUTRIENT_V2_WRITES_ENABLED } from './capabilities.js';
+import { IMPORT_WORKSPACE_ENABLED, INGREDIENT_STORE_WRITES_ENABLED, MEAL_STORE_WRITES_ENABLED } from './capabilities.js';
 import {
     applyLineCorrection, confirmMatch, copyAssistantInstructions, effectiveLine, fitTargets, fromLegacyPaste, fromSavedMeal, fromSavedRecipe,
     importIngredientList, publicIngredientList, reconcileImport, renderIngredientPaste,
@@ -13,7 +13,7 @@ import { countedLines, nutrientBasis } from './calculate.js';
 import { IngredientWritesDisabledError, RevisionConflictError } from './ingredientStore.js';
 import { buildMealSnapshot } from './mealSnapshot.js';
 
-/** Save stays off until both Part B write flags are on. This module does not flip them. */
+/** Save stays off until ingredient-store writes and meal-store writes are both on. Nutrient v2 is not part of this gate. This module does not flip any flag. */
 export function workspaceCapabilities() {
     return Object.freeze({
         workspace: IMPORT_WORKSPACE_ENABLED,
@@ -23,7 +23,7 @@ export function workspaceCapabilities() {
         fit: true,
         libraryDeepLink: false,
         directAi: false,
-        save: INGREDIENT_STORE_WRITES_ENABLED && NUTRIENT_V2_WRITES_ENABLED,
+        save: INGREDIENT_STORE_WRITES_ENABLED && MEAL_STORE_WRITES_ENABLED,
         exportCopy: true,
     });
 }
@@ -32,7 +32,7 @@ export const WORKSPACE_STAGES = Object.freeze(['import', 'match', 'resolve', 'ca
 /** Shown after a failed or abandoned import. Import actions never write foods or diary entries. */
 export const WORKSPACE_UNCHANGED_NOTICE = 'Your existing foods and diary were not changed.';
 /** The export-only save result. Saving never logs the meal; diary add stays a separate explicit action. */
-export const WORKSPACE_SAVE_REASON = 'Export only until ingredient and nutrient writes are approved. This meal was not logged to the diary.';
+export const WORKSPACE_SAVE_REASON = 'Export only until ingredient and meal writes are approved. This meal was not logged to the diary.';
 const REJECTED = new Set(['photo', 'barcode', 'ocr', 'image']);
 const COOKED_TOLERANCE_G = 0.05;
 
@@ -437,10 +437,26 @@ export function instructionsWorkspace() {
 }
 
 /**
- * Save the reviewed workspace. While save is off (either write flag false) this is export or copy only and
- * synchronous: the export copy, `committed: false`, and the existing reason. While save is on it returns a
- * Promise: build the meal snapshot and make one `ports.store.saveMealVersion()` call (versioning, dedupe,
- * conflicts, and the pending-save outbox live in mealStore.js). It never logs the meal to the diary.
+ * Ports for the tracker save button. While save is off this returns `{}` and does not call `loadStore`,
+ * so an export click does not open Firestore. While save is on it returns `{ store }` from `loadStore`,
+ * or `{}` when that call fails, and `saveWorkspace` then reports `store_unavailable` with the export copy.
+ */
+export async function workspaceSavePorts(loadStore) {
+    if (!workspaceCapabilities().save) return {};
+    try {
+        const store = await loadStore();
+        return store ? { store } : {};
+    } catch {
+        return {};
+    }
+}
+
+/**
+ * Save the reviewed workspace. While save is off (ingredient writes or meal writes false) this is export
+ * or copy only and synchronous: the export copy, `committed: false`, and the existing reason. Nutrient v2
+ * does not gate this path. While save is on it returns a Promise: build the meal snapshot and make one
+ * `ports.store.saveMealVersion()` call (versioning, dedupe, conflicts, and the pending-save outbox live
+ * in mealStore.js). It never logs the meal to the diary and never writes `dailyEntries`.
  */
 export function saveWorkspace(workspace, ports = {}) {
     if (!workspace?.draft) return fail(workspace, 'import_required');
@@ -477,7 +493,13 @@ async function commitSave(workspace, exportCopy, ports) {
     try {
         const saved = await ports.store.saveMealVersion(built.record, { baseVersion: ports.baseVersion ?? null });
         const result = done(workspace, {
-            stage: 'save', exportCopy, committed: true, mealRef: saved.mealRef, save: { available: true, logged: false, deduped: saved.deduped },
+            stage: 'save', exportCopy, committed: true, mealRef: saved.mealRef,
+            save: {
+                available: true, logged: false, deduped: saved.deduped,
+                reason: saved.deduped
+                    ? 'Saved meal (already stored). This meal was not logged to the diary.'
+                    : 'Saved meal. This meal was not logged to the diary.',
+            },
         });
         return { ...result, committed: true, writes: !saved.deduped, logged: false, deduped: saved.deduped, modelCalls: 0, mealRef: saved.mealRef };
     } catch (error) {

@@ -9,6 +9,7 @@ vi.mock('../../../shared/nutrition/capabilities.js', async (importOriginal) => {
     return {
         ...actual,
         get INGREDIENT_STORE_WRITES_ENABLED() { return flags.enabled; },
+        get MEAL_STORE_WRITES_ENABLED() { return flags.enabled; },
         get NUTRIENT_V2_WRITES_ENABLED() { return flags.enabled; },
     };
 });
@@ -273,6 +274,7 @@ describe('V5 beta flow validation (chained, fake port)', () => {
     it('the shipped capabilities keep both write flags false (the mock is local to this file)', async () => {
         const actual = await vi.importActual('../../../shared/nutrition/capabilities.js');
         expect(actual.INGREDIENT_STORE_WRITES_ENABLED).toBe(false);
+        expect(actual.MEAL_STORE_WRITES_ENABLED).toBe(false);
         expect(actual.NUTRIENT_V2_WRITES_ENABLED).toBe(false);
         // With the local mock off, the same save path is export-only and synchronous.
         flags.enabled = false;

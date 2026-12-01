@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   NUTRIENT_V2_WRITES_ENABLED,
   INGREDIENT_STORE_WRITES_ENABLED,
+  MEAL_STORE_WRITES_ENABLED,
   NUTRITION_CAPABILITIES,
   resolveNutrientWriteVersion,
 } from '../../../shared/nutrition/capabilities.js';
@@ -45,4 +46,4 @@ describe('nutrient write capability', () => {
   });
 });
 
-it('ingredient writes stay off with no runtime override', () => { expect(INGREDIENT_STORE_WRITES_ENABLED).toBe(false); expect(NUTRITION_CAPABILITIES.ingredientStore).toEqual({schemaVersion:1,writes:false}); const source=readFileSync(resolve(REPO_ROOT,'public/shared/nutrition/capabilities.js'),'utf8'); expect(source).not.toMatch(/localStorage\.|process\.env|URLSearchParams/); });
+it('ingredient and meal writes stay off with no runtime override', () => { expect(INGREDIENT_STORE_WRITES_ENABLED).toBe(false); expect(MEAL_STORE_WRITES_ENABLED).toBe(false); expect(NUTRITION_CAPABILITIES.ingredientStore).toEqual({schemaVersion:1,writes:false}); expect(NUTRITION_CAPABILITIES.mealStore).toEqual({writes:false}); const source=readFileSync(resolve(REPO_ROOT,'public/shared/nutrition/capabilities.js'),'utf8'); expect(source).not.toMatch(/localStorage\.|process\.env|URLSearchParams/); });
