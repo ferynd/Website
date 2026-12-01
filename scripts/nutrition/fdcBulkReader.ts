@@ -120,11 +120,18 @@ export interface BulkIndexReport {
     /** 'index cache hit' on a hit, so operators can see the shortcut in the CLI JSON. */
     message: string;
 }
+/**
+ * Bump when parse or audit logic changes. A hit requires this version, so a
+ * marker written by an older parser cannot hide records that a newer parser
+ * would accept. Checksum-only markers (no version) re-index once.
+ */
+export const BULK_INDEX_SCHEMA_VERSION = 1;
 /** Cache key for the dataset-level index marker. Additive: old stores lack this key and re-index once. */
 export function bulkDatasetMarkerKey(pin: { id: string; release: string }) {
     return `fdc_bulk_dataset:${pin.id}:${pin.release}`;
 }
 interface DatasetIndexMarker {
+    schemaVersion: number;
     datasetSha256: string;
     count: number;
     total: number;
@@ -136,7 +143,7 @@ function indexMarker(data: unknown, datasetSha256: string): DatasetIndexMarker |
     if (!data || typeof data !== 'object')
         return null;
     const marker = data as DatasetIndexMarker;
-    if (marker.datasetSha256 !== datasetSha256 || typeof marker.count !== 'number' || typeof marker.total !== 'number' || typeof marker.skippedRecords !== 'number' || !Array.isArray(marker.skippedFdcIds) || !marker.failureCategories || typeof marker.failureCategories !== 'object')
+    if (marker.schemaVersion !== BULK_INDEX_SCHEMA_VERSION || marker.datasetSha256 !== datasetSha256 || typeof marker.count !== 'number' || typeof marker.total !== 'number' || typeof marker.skippedRecords !== 'number' || !Array.isArray(marker.skippedFdcIds) || !marker.failureCategories || typeof marker.failureCategories !== 'object')
         return null;
     return marker;
 }
@@ -161,8 +168,9 @@ function reportFromMarker(marker: DatasetIndexMarker, indexCache: 'hit' | 'miss'
 export async function indexBulk(file: string, pin: DatasetPin, cache: SourceCache): Promise<BulkIndexReport> {
     // Hash the file every time so a changed file still fails the pin check.
     // Re-parsing is what the cache hit skips: the marker stores the pin's
-    // dataset sha256 beside the indexed records. A store without that marker
-    // (older than this field) re-indexes once and then records it.
+    // dataset sha256 and BULK_INDEX_SCHEMA_VERSION beside the indexed records.
+    // A store without that marker, or with a different schema version,
+    // re-indexes once and then records the current marker.
     if (!pin.sha256 || !/^sha256:[a-f0-9]{64}$/.test(pin.sha256))
         throw new Error('Dataset is unpinned');
     const bytes = await readFile(file);
@@ -178,6 +186,7 @@ export async function indexBulk(file: string, pin: DatasetPin, cache: SourceCach
     for (const food of audit.foods)
         await cache.set(`fdc_bulk:${pin.release}:${food.fdcId}`, food);
     const marker: DatasetIndexMarker = {
+        schemaVersion: BULK_INDEX_SCHEMA_VERSION,
         datasetSha256: pin.sha256,
         count: audit.parsedCount,
         total: audit.total,

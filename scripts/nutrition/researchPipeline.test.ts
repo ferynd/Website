@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { readManifest, validateManifest, stateToDims, selectNextBatch, waveOf, PLANNER_MAX_BATCH, type ManifestEntry } from './manifestReader';
 import { parentBatchIdFor } from '../../public/shared/nutrition/research/researchJob.js';
 import { readMatchTable, validateMatchTable } from './matchTable';
-import { readPinnedBulk, auditPinnedBulk, indexBulk, bulkCacheKey, createFdcBulkAdapter } from './fdcBulkReader';
+import { readPinnedBulk, auditPinnedBulk, indexBulk, bulkCacheKey, bulkDatasetMarkerKey, BULK_INDEX_SCHEMA_VERSION, createFdcBulkAdapter } from './fdcBulkReader';
 import { createFileResearchStore, createFileSourceCache, assertLocalPath } from './fileResearchStore';
 import { createMemorySourceCache, createMemoryResearchStore } from '../../public/shared/nutrition/research/memoryResearchStore.js';
 import { createResearchService } from '../../public/shared/nutrition/research/researchService.js';
@@ -213,6 +213,15 @@ it('reports an index cache hit for the same dataset checksum and re-indexes when
     expect(hit.count).toBe(missed.count);
     expect(hit.total).toBe(missed.total);
     expect(hit.skippedRecords).toBe(missed.skippedRecords);
+    // A checksum-only marker from an older parser is not a hit.
+    await cache.set(bulkDatasetMarkerKey(pin), {
+        datasetSha256: pin.sha256, count: 99, total: 99, skippedRecords: 0, skippedFdcIds: [], failureCategories: {},
+    });
+    const stale = await indexBulk(file, pin, cache);
+    expect(stale.indexCache).toBe('miss');
+    expect(stale.message).toBe('indexed');
+    expect(stale.count).toBe(1);
+    expect(BULK_INDEX_SCHEMA_VERSION).toBe(1);
     const changed = { ...food, fdcId: food.fdcId + 1 };
     pin.sha256 = await write([food, changed]);
     const reindexed = await indexBulk(file, pin, cache);

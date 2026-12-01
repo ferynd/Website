@@ -62,6 +62,10 @@ it('scores manifest aliases and the built-in synonym map', () => {
         { fdcId: 1, description: 'Chickpeas, canned, drained', dataType: 'SR Legacy' },
         { fdcId: 2, description: 'Soft drink, cola', dataType: 'Foundation' },
         { fdcId: 3, description: 'Scallions, raw', dataType: 'Foundation' },
+        { fdcId: 4, description: 'Soft cheese', dataType: 'Foundation' },
+        { fdcId: 5, description: 'Sports drink', dataType: 'Foundation' },
+        { fdcId: 6, description: 'Coriander seeds', dataType: 'SR Legacy' },
+        { fdcId: 7, description: 'Coriander leaves, raw', dataType: 'Foundation' },
     ];
     expect(suggestionTokens({ name: 'Lentil', aliases: ['boiled'] })).toEqual(expect.arrayContaining(['lentil', 'boiled']));
     expect(CATALOG_SYNONYMS).toEqual(expect.arrayContaining([
@@ -73,8 +77,12 @@ it('scores manifest aliases and the built-in synonym map', () => {
         expect.arrayContaining(['spring onion', 'scallion']),
     ]));
     expect(suggestCandidates({ name: 'Garbanzo' }, foods).map(candidate => candidate.fdcId)).toEqual([1]);
+    // "soft" and "drink" are not tokens. Only the whole phrase, including a plural last word, hits.
     expect(suggestCandidates({ name: 'Soda' }, foods).map(candidate => candidate.fdcId)).toEqual([2]);
+    expect(suggestCandidates({ name: 'Soda' }, [{ fdcId: 8, description: 'Soft drinks, cola', dataType: 'Foundation' }]).map(candidate => candidate.fdcId)).toEqual([8]);
     expect(suggestCandidates({ name: 'Spring onion' }, foods).map(candidate => candidate.fdcId)).toEqual([3]);
+    expect(suggestCandidates({ name: 'Cilantro' }, foods).map(candidate => candidate.fdcId)).toEqual([7]);
+    expect(suggestionTokens({ name: 'Soda' })).toEqual(['soda']);
 });
 it('adds a category bonus smaller than one identity-token hit', () => {
     const foods = [

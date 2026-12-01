@@ -13,8 +13,10 @@ const STOPWORDS = new Set(['and', 'with', 'the', 'for', 'percent', 'from']);
 export const PLURAL_EXCEPTIONS: readonly string[] = Object.freeze(['molasses', 'hummus', 'asparagus']);
 const PLURAL_EXCEPTION_SET = new Set(PLURAL_EXCEPTIONS);
 /**
- * Equivalent catalog phrases. Each group is one concept; a hit on any phrase
- * counts as a hit on the query phrase. Kept short and data-driven.
+ * Equivalent catalog phrases. Each group is one concept. A single-word
+ * alternative is added to the token list; a multiword alternative matches
+ * only as a whole phrase (plural folding on each word), so "soft drink"
+ * does not make "soft" or "drink" a hit by themselves. Kept short and data-driven.
  */
 export const CATALOG_SYNONYMS: readonly (readonly string[])[] = Object.freeze([
     Object.freeze(['soda', 'soft drink']),
@@ -50,21 +52,45 @@ export function foldPlural(word: string) {
         return word.slice(0, -1);
     return word;
 }
-function includesPhrase(hay: string, phrase: string) {
-    const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(hay);
+function foldedWords(text: string) {
+    return words(text).map(foldPlural);
 }
-function synonymSupplements(text: string) {
-    const hay = text.toLowerCase();
+/** True when phrase words occur in order, with plural folding on each word. */
+function phraseHits(phrase: string, descriptionWords: string[]) {
+    const parts = foldedWords(phrase);
+    if (!parts.length)
+        return false;
+    const folded = descriptionWords.map(foldPlural);
+    for (let i = 0; i <= folded.length - parts.length; i++)
+        if (parts.every((part, offset) => folded[i + offset] === part))
+            return true;
+    return false;
+}
+function matchingSynonymGroups(text: string) {
+    const folded = foldedWords(text);
+    return CATALOG_SYNONYMS.filter(group => group.some(phrase => phraseHits(phrase, folded)));
+}
+/** Single-word synonyms only. Multiword alternatives stay phrases so they cannot match one word. */
+function synonymTokenSupplements(text: string) {
     const extra: string[] = [];
-    for (const group of CATALOG_SYNONYMS)
-        if (group.some(phrase => includesPhrase(hay, phrase)))
-            extra.push(...group);
+    for (const group of matchingSynonymGroups(text))
+        for (const phrase of group)
+            if (!phrase.includes(' '))
+                extra.push(phrase);
     return extra;
+}
+function synonymPhrases(texts: string[]) {
+    const phrases: string[] = [];
+    for (const text of texts)
+        for (const group of matchingSynonymGroups(text))
+            for (const phrase of group)
+                if (phrase.includes(' '))
+                    phrases.push(phrase);
+    return [...new Set(phrases)];
 }
 export function suggestionTokens(entry: Pick<ManifestEntry, 'name' | 'aliases'>) {
     const base = [entry.name, ...(entry.aliases || [])];
-    const all = [...base, ...base.flatMap(synonymSupplements)].flatMap(words);
+    const all = [...base, ...base.flatMap(synonymTokenSupplements)].flatMap(words);
     return [...new Set(all.filter(w => !STOPWORDS.has(w) && (w.length >= 3 || /^\d+$/.test(w))))];
 }
 function tokenHits(token: string, description: string[]) {
@@ -113,11 +139,13 @@ export interface Suggestion {
 }
 export function suggestCandidates(entry: Pick<ManifestEntry, 'name' | 'aliases'> & { category?: string }, foods: Record<string, unknown>[], max = 20): Suggestion[] {
     const tokens = suggestionTokens(entry);
+    const phrases = synonymPhrases([entry.name, ...(entry.aliases || [])]);
     return foods
         .map(food => {
             const description = String(food.description || '');
             const descWords = words(description);
-            const tokenScore = tokens.filter(token => tokenHits(token, descWords)).length;
+            const tokenScore = tokens.filter(token => tokenHits(token, descWords)).length
+                + phrases.filter(phrase => phraseHits(phrase, descWords)).length;
             // A category overlap never creates a hit by itself.
             if (tokenScore <= 0)
                 return null;
