@@ -2,13 +2,14 @@
 // write flags are mocked only inside this file; the real capabilities.js keeps them false. Writes go to the
 // in-memory fake port, never Firestore, and a save never writes a diary day. Synthetic values only.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const flags = vi.hoisted(() => ({ enabled: true }));
+const flags = vi.hoisted(() => ({ ingredient: true, meal: true, nutrientV2: true }));
 vi.mock('../../../shared/nutrition/capabilities.js', async (importOriginal) => {
     const actual = await importOriginal();
     return {
         ...actual,
-        get INGREDIENT_STORE_WRITES_ENABLED() { return flags.enabled; },
-        get NUTRIENT_V2_WRITES_ENABLED() { return flags.enabled; },
+        get INGREDIENT_STORE_WRITES_ENABLED() { return flags.ingredient; },
+        get MEAL_STORE_WRITES_ENABLED() { return flags.meal; },
+        get NUTRIENT_V2_WRITES_ENABLED() { return flags.nutrientV2; },
     };
 });
 import { emptyStagedRecord } from '../../../shared/nutrition/nutrientRegistry.js';
@@ -16,9 +17,10 @@ import { buildRevisionDraft } from '../../../shared/nutrition/ingredientProfile.
 import { privateIdentityId, privateVariantId } from '../../../shared/nutrition/ingredientIds.js';
 import { IngredientWritesDisabledError } from '../../../shared/nutrition/ingredientStore.js';
 import {
-    calculateWorkspace, createWorkspace, fitWorkspace, importWorkspaceInput, matchWorkspace, reviewWorkspace, saveWorkspace, WORKSPACE_SAVE_REASON,
+    calculateWorkspace, createWorkspace, fitWorkspace, importWorkspaceInput, matchWorkspace, reviewWorkspace, saveWorkspace, workspaceSavePorts, WORKSPACE_SAVE_REASON,
 } from '../../../shared/nutrition/importWorkspace.js';
 import { createMealStore } from '../../../shared/nutrition/mealStore.js';
+import { buildMealSnapshot } from '../../../shared/nutrition/mealSnapshot.js';
 import { fakePort } from './ingredientFixtures.js';
 
 const PREFIX = 'artifacts/default-app-id/users/owner/';
@@ -58,7 +60,9 @@ const versionDocs = () => [...port.docs.keys()].filter(key => key.startsWith(PRE
 const headDocs = () => [...port.docs.keys()].filter(key => key.startsWith(PREFIX + 'mealRecords/'));
 
 beforeEach(async () => {
-    flags.enabled = true;
+    flags.ingredient = true;
+    flags.meal = true;
+    flags.nutrientV2 = true;
     alpha = await profile('Alpha', { calories: 100, protein: 10, fat: 2 }, { state: 'raw' });
     beta = await profile('Beta', { calories: 200, protein: 4, carbs: 40, fat: 1 }, { state: 'cooked' });
     port = fakePort();
@@ -71,7 +75,9 @@ beforeEach(async () => {
 describe('saveWorkspace with save off', () => {
     it('returns the export-only result synchronously and touches no store', async () => {
         const workspace = await bowl();
-        flags.enabled = false;
+        flags.ingredient = false;
+        flags.meal = false;
+        flags.nutrientV2 = false;
         const spy = vi.spyOn(store, 'saveMealVersion');
         const result = saveWorkspace(workspace, { store });
         expect(result).not.toBeInstanceOf(Promise);
@@ -100,9 +106,11 @@ describe('saveWorkspace with save on', () => {
         expect(result.workspace).toMatchObject({ stage: 'save', committed: true, mealRef: result.mealRef, modelCalls: 0, save: { available: true, logged: false, deduped: false } });
         expect(result.workspace.exportCopy.text).toContain('alpha');
         expect(result.workspace.capabilities.save).toBe(true);
+        expect(result.workspace.save.reason).toBe('Saved meal. This meal was not logged to the diary.');
         expect(versionDocs()).toHaveLength(1);
         expect(headDocs()).toHaveLength(1);
         expect(port.docs.size).toBe(2);
+        expect([...port.docs.keys()].some(key => key.includes('dailyEntries') || key.includes('foodItems'))).toBe(false);
         expect(pending.size).toBe(0);
         expect((await store.getMealVersion(result.mealRef)).status).toBe('fresh');
     });
@@ -205,4 +213,67 @@ describe('saveWorkspace with save on', () => {
         expect(port.docs.size).toBe(0);
     });
 
+});
+
+describe('meal save gate', () => {
+    const diaryKeys = () => [...port.docs.keys()].filter(key => key.includes('dailyEntries') || key.includes('foodItems'));
+
+    it('stays export-only when nutrient v2 is on and the meal flag is off', async () => {
+        flags.ingredient = true;
+        flags.meal = false;
+        flags.nutrientV2 = true;
+        const workspace = await bowl();
+        const loadStore = vi.fn(async () => store);
+        expect(await workspaceSavePorts(loadStore)).toEqual({});
+        expect(loadStore).not.toHaveBeenCalled();
+        const result = saveWorkspace(workspace, { store });
+        expect(result).not.toBeInstanceOf(Promise);
+        expect(result.workspace).toMatchObject({ committed: false, save: { available: false, logged: false, reason: WORKSPACE_SAVE_REASON } });
+        expect(result.workspace.capabilities.save).toBe(false);
+        expect(port.docs.size).toBe(0);
+    });
+
+    it('commits when ingredient and meal flags are on and nutrient v2 is off, and writes no diary', async () => {
+        flags.ingredient = true;
+        flags.meal = true;
+        flags.nutrientV2 = false;
+        const workspace = await bowl();
+        const ports = await workspaceSavePorts(async () => store);
+        expect(ports.store).toBe(store);
+        const result = await saveWorkspace(workspace, ports);
+        expect(result).toMatchObject({ ok: true, committed: true, logged: false, writes: true });
+        expect(result.workspace.save).toMatchObject({ logged: false, reason: 'Saved meal. This meal was not logged to the diary.' });
+        expect(result.workspace.capabilities.save).toBe(true);
+        expect(headDocs()).toHaveLength(1);
+        expect(versionDocs()).toHaveLength(1);
+        expect(diaryKeys()).toEqual([]);
+        expect(port.docs.size).toBe(2);
+    });
+
+    it('refuses a direct meal write unless both the meal flag and the ingredient flag are on', async () => {
+        const workspace = await bowl();
+        const { record } = await buildMealSnapshot(workspace);
+        flags.ingredient = true;
+        flags.meal = false;
+        flags.nutrientV2 = false;
+        await expect(store.saveMealVersion(record)).rejects.toBeInstanceOf(IngredientWritesDisabledError);
+        flags.ingredient = false;
+        flags.meal = true;
+        await expect(store.saveMealVersion(record)).rejects.toBeInstanceOf(IngredientWritesDisabledError);
+        expect(port.docs.size).toBe(0);
+        expect(diaryKeys()).toEqual([]);
+    });
+
+    it('returns no store when the Firestore binding fails, and still keeps the export', async () => {
+        flags.ingredient = true;
+        flags.meal = true;
+        flags.nutrientV2 = false;
+        const workspace = await bowl();
+        expect(await workspaceSavePorts(async () => { throw new Error('Sign in to save a meal'); })).toEqual({});
+        const result = await saveWorkspace(workspace, {});
+        expect(result).toMatchObject({ ok: false, error: 'store_unavailable', committed: false, logged: false, writes: false });
+        expect(result.workspace.save.logged).toBe(false);
+        expect(result.exportCopy.text).toContain('alpha');
+        expect(port.docs.size).toBe(0);
+    });
 });

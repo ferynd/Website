@@ -129,6 +129,7 @@ describe('V6 fixture sanity', () => {
 
     it('runs with both real write flags false', () => {
         expect(capabilities.INGREDIENT_STORE_WRITES_ENABLED).toBe(false);
+        expect(capabilities.MEAL_STORE_WRITES_ENABLED).toBe(false);
         expect(capabilities.NUTRIENT_V2_WRITES_ENABLED).toBe(false);
     });
 });

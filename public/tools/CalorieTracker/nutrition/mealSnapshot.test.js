@@ -8,6 +8,7 @@ vi.mock('../../../shared/nutrition/capabilities.js', async (importOriginal) => {
     return {
         ...actual,
         get INGREDIENT_STORE_WRITES_ENABLED() { return flags.enabled; },
+        get MEAL_STORE_WRITES_ENABLED() { return flags.enabled; },
         get NUTRIENT_V2_WRITES_ENABLED() { return flags.enabled; },
     };
 });
@@ -393,6 +394,7 @@ describe('write flags off', () => {
     it('keeps both write flags false in the real capabilities file', async () => {
         const real = await vi.importActual('../../../shared/nutrition/capabilities.js');
         expect(real.INGREDIENT_STORE_WRITES_ENABLED).toBe(false);
+        expect(real.MEAL_STORE_WRITES_ENABLED).toBe(false);
         expect(real.NUTRIENT_V2_WRITES_ENABLED).toBe(false);
     });
 });

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { INGREDIENT_STORE_WRITES_ENABLED, NUTRIENT_V2_WRITES_ENABLED } from '../../../shared/nutrition/capabilities.js';
+import { INGREDIENT_STORE_WRITES_ENABLED, MEAL_STORE_WRITES_ENABLED, NUTRIENT_V2_WRITES_ENABLED } from '../../../shared/nutrition/capabilities.js';
 import { clearWorkspaceDraft, parseWorkspaceRecord, readWorkspaceDraft, writeWorkspaceDraft } from '../../../shared/nutrition/importWorkspaceDraft.js';
 import {
     applyResearchResponse, calculateWorkspace, cancelWorkspace, confirmWorkspace, createWorkspace, fitWorkspace, importWorkspaceInput, instructionsWorkspace,
@@ -28,6 +28,7 @@ function memory() {
 describe('import workspace', () => {
     it('runs a matched list through review with zero model calls and export only', async () => {
         expect(INGREDIENT_STORE_WRITES_ENABLED).toBe(false);
+        expect(MEAL_STORE_WRITES_ENABLED).toBe(false);
         expect(NUTRIENT_V2_WRITES_ENABLED).toBe(false);
         let step = importWorkspaceInput(createWorkspace('owner-a').workspace, list);
         expect(step.workspace.origins[0].origin).toBe('assistant');
@@ -271,6 +272,7 @@ describe('meal yield water (#72 fix round 1)', () => {
         expect(exported.format).toBe('json');
         expect(JSON.parse(exported.text).ingredients[0].quantity.g).toBeCloseTo(200, 4);
         expect(INGREDIENT_STORE_WRITES_ENABLED).toBe(false);
+        expect(MEAL_STORE_WRITES_ENABLED).toBe(false);
         expect(NUTRIENT_V2_WRITES_ENABLED).toBe(false);
     });
 
@@ -372,6 +374,7 @@ describe('serving-weight facts and yield export (#72 fix round 2)', () => {
         expect(reimported.ok, JSON.stringify(reimported.errors)).toBe(true);
         expect(reimported.workspace.draft.import.ingredients).toEqual(workspace.draft.import.ingredients);
         expect(INGREDIENT_STORE_WRITES_ENABLED).toBe(false);
+        expect(MEAL_STORE_WRITES_ENABLED).toBe(false);
         expect(NUTRIENT_V2_WRITES_ENABLED).toBe(false);
     });
 });
@@ -429,6 +432,7 @@ describe('research evidence on the applied draft (#73)', () => {
         expect(applied.workspace.committed).toBe(false);
         expect(applied.workspace.capabilities.save).toBe(false);
         expect(INGREDIENT_STORE_WRITES_ENABLED).toBe(false);
+        expect(MEAL_STORE_WRITES_ENABLED).toBe(false);
         expect(NUTRIENT_V2_WRITES_ENABLED).toBe(false);
     });
 
@@ -493,6 +497,7 @@ describe('honest official lookup status (#74)', () => {
         expect(target.triedSources).toEqual([{ adapter: 'none', release: null, outcome: 'not_performed' }]);
         expect(packet.workspace.modelCalls).toBe(0);
         expect(INGREDIENT_STORE_WRITES_ENABLED).toBe(false);
+        expect(MEAL_STORE_WRITES_ENABLED).toBe(false);
         expect(NUTRIENT_V2_WRITES_ENABLED).toBe(false);
     });
 
@@ -550,12 +555,24 @@ describe('#78 beta tab label and explicit diary add', () => {
         expect(cancelWorkspace(createWorkspace('owner-a').workspace).workspace.notice).toBe(unchanged);
     });
 
+    it('wires the save button to the Firestore meal store and does not log a diary entry', () => {
+        const ui = read('../ui/importWorkspace.js');
+        const service = read('../services/mealStore.js');
+        expect(ui).toContain("import { getMealStore } from '../services/mealStore.js'");
+        expect(ui).toContain('saveWorkspace(current, await workspaceSavePorts(getMealStore))');
+        expect(ui).not.toMatch(/dailyEntries|saveDailyEntry|foodItems|mealDiary/);
+        expect(service).toContain('createMealStore');
+        expect(service).toContain('runTransaction');
+        expect(service).toContain('openProfileCache');
+        expect(service).not.toMatch(/dailyEntries|saveDailyEntry|foodItems|mealDiary/);
+    });
+
     it('states that saving exported the meal without logging it to the diary', () => {
         const imported = importWorkspaceInput(createWorkspace('owner-a').workspace, list);
         const saved = saveWorkspace(imported.workspace);
         expect(saved.ok).toBe(true);
         expect(saved.workspace.committed).toBe(false);
-        expect(saved.workspace.save).toEqual({ available: false, logged: false, reason: 'Export only until ingredient and nutrient writes are approved. This meal was not logged to the diary.' });
+        expect(saved.workspace.save).toEqual({ available: false, logged: false, reason: 'Export only until ingredient and meal writes are approved. This meal was not logged to the diary.' });
         expect(saved.workspace.save.reason).toBe(WORKSPACE_SAVE_REASON);
         expect(saved.workspace.exportCopy.format).toBe('paste');
     });

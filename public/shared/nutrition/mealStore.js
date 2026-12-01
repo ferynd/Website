@@ -1,20 +1,23 @@
-import { INGREDIENT_STORE_WRITES_ENABLED } from './capabilities.js';
+import { INGREDIENT_STORE_WRITES_ENABLED, MEAL_STORE_WRITES_ENABLED } from './capabilities.js';
 import { isValidFirestoreDocId } from './ingredientIds.js';
 import { IngredientWritesDisabledError, RevisionConflictError } from './ingredientStore.js';
 import { saveWorkspace, workspaceCapabilities } from './importWorkspace.js';
 import { mealRefOf, mealVersionIdFor, verifyMealRecord } from './mealSnapshot.js';
 
 /**
- * #64 Part B meal versions. Port-injected like createIngredientStore and gated on the same write flag;
- * meal records live beside the owner's ingredient profiles. A save never writes a diary entry.
- * No rules exist for these collections yet: that is a #61 Part B production step.
+ * #64 Part B meal versions. Port-injected like createIngredientStore. A save is gated on
+ * `MEAL_STORE_WRITES_ENABLED` and `INGREDIENT_STORE_WRITES_ENABLED`, not on `NUTRIENT_V2_WRITES_ENABLED`.
+ * Meal records live beside the owner's ingredient profiles. A save never writes a diary entry.
+ * Owner read/write uses the generic owner rule. Append-only meal rules are still open.
  */
 export const MEAL_COLLECTIONS = Object.freeze({ meals: 'mealRecords', versions: 'mealRecordVersions' });
 
 export class MealVersionConflictError extends RevisionConflictError {
 }
 
-const assertWrites = () => { if (!INGREDIENT_STORE_WRITES_ENABLED) throw new IngredientWritesDisabledError('Meal writes are disabled'); };
+const assertWrites = () => {
+    if (!MEAL_STORE_WRITES_ENABLED || !INGREDIENT_STORE_WRITES_ENABLED) throw new IngredientWritesDisabledError('Meal writes are disabled');
+};
 
 export function createMealStore({ port, namespace, ownerUid, cache, now = Date.now }) {
     if (!isValidFirestoreDocId(namespace) || !isValidFirestoreDocId(ownerUid)) throw new TypeError('Namespace and owner are required');
@@ -85,9 +88,9 @@ export function createMealStore({ port, namespace, ownerUid, cache, now = Date.n
 }
 
 /**
- * Save the reviewed workspace as a meal version. While save is off (both write flags false) this returns
- * exactly saveWorkspace(): the export copy, committed false, logged false, and the existing reason, and it
- * touches no store. With save on it delegates to saveWorkspace() with this store (snapshot build, one
+ * Save the reviewed workspace as a meal version. While save is off (ingredient or meal writes false) this
+ * returns exactly saveWorkspace(): the export copy, committed false, logged false, and the existing reason,
+ * and it touches no store. With save on it delegates to saveWorkspace() with this store (snapshot build, one
  * saveMealVersion call, error mapping) and always returns a Promise; it never logs to the diary.
  * Lines whose profiles do not exist yet come back as blockers; no profile is created here.
  */
