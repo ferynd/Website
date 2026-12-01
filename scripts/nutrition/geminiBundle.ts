@@ -73,6 +73,8 @@ export interface BundleSelection {
     eligibleCount: number;
     excludedPublishedCount: number;
     excludedAssignedCount: number;
+    /** Eligible prior-bundle ids that are not already published or assigned. */
+    excludedPriorBundleCount: number;
     assignedBatches: string[][];
 }
 /**
@@ -81,7 +83,9 @@ export interface BundleSelection {
  * counts only eligible assigned ids that are not already published, so the two
  * exclusion counts are disjoint and add up to the total excluded.
  */
-export function selectBundleTargets(entries: ManifestEntry[], matchTable: Pick<MatchEntry, 'manifestId'>[], { count = DEFAULT_COUNT, batchMax = 25, batches = 3 } = {}): BundleSelection {
+/** Appended to SELECTION_RULE when the caller supplies one or more prior bundles. */
+export const PRIOR_BUNDLE_RULE_SUFFIX = '; excluded prior-bundle target ids';
+export function selectBundleTargets(entries: ManifestEntry[], matchTable: Pick<MatchEntry, 'manifestId'>[], { count = DEFAULT_COUNT, batchMax = 25, batches = 3, priorIds = [] as readonly string[] } = {}): BundleSelection {
     if (!Number.isSafeInteger(count) || count < 1)
         throw new Error('count must be a positive integer');
     const assignedBatches = replayAssignedBatches(entries, { batchMax, batches });
@@ -90,17 +94,21 @@ export function selectBundleTargets(entries: ManifestEntry[], matchTable: Pick<M
         throw new Error(`Batch replay yielded ${assigned.length} ids, expected ${batchMax * batches}`);
     const published = new Set(matchTable.map(m => m.manifestId));
     const assignedSet = new Set(assigned);
+    const prior = new Set(priorIds);
     // Published ids from *any* completed batch must be skipped, even after
     // A4 or later imports. The replayed A1-A3 set is a separate reservation
     // that also holds the unresolved ids; it is not a limit on future imports.
+    // Prior-bundle ids are a third exclusion, counted only when they are not
+    // already published or assigned, so the three counts stay disjoint.
     const eligible = entries.filter(isEligible);
     const excludedPublishedCount = eligible.filter(e => published.has(e.id)).length;
     const excludedAssignedCount = eligible.filter(e => assignedSet.has(e.id) && !published.has(e.id)).length;
-    const remaining = eligible.filter(e => !published.has(e.id) && !assignedSet.has(e.id)).sort(plannerOrder);
+    const excludedPriorBundleCount = eligible.filter(e => prior.has(e.id) && !published.has(e.id) && !assignedSet.has(e.id)).length;
+    const remaining = eligible.filter(e => !published.has(e.id) && !assignedSet.has(e.id) && !prior.has(e.id)).sort(plannerOrder);
     for (const e of remaining)
         if (!['A', 'B', 'C'].includes(waveOf(e)))
             throw new Error('Eligible entry outside waves A-C: ' + e.id);
-    return { selected: remaining.slice(0, count), eligibleCount: eligible.length, excludedPublishedCount, excludedAssignedCount, assignedBatches };
+    return { selected: remaining.slice(0, count), eligibleCount: eligible.length, excludedPublishedCount, excludedAssignedCount, excludedPriorBundleCount, assignedBatches };
 }
 
 // ---------------------------------------------------------------------------
@@ -510,8 +518,11 @@ export interface GeminiBundle {
     sourceVersions: SourceVersion[];
     manifestDigest: string;
     inputDigest: string;
-    selection: { rule: string; count: number; excludedPublishedCount: number; excludedAssignedCount: number };
+    selection: { rule: string; count: number; excludedPublishedCount: number; excludedAssignedCount: number; excludedPriorBundleCount?: number };
     targets: BundleTarget[];
+}
+export interface PriorBundleRef {
+    targets?: readonly { targetId?: unknown }[];
 }
 export interface BuildBundleOptions {
     entries: ManifestEntry[];
@@ -522,6 +533,8 @@ export interface BuildBundleOptions {
     batches?: number;
     unresolved?: readonly UnresolvedRecord[];
     now?: Date;
+    /** Earlier bundles whose target ids are excluded from this selection. */
+    priorBundles?: readonly PriorBundleRef[];
 }
 export interface BuildBundleResult {
     bundle: GeminiBundle;
@@ -530,11 +543,25 @@ export interface BuildBundleResult {
     skippedRecords: Record<BundleDatasetId, number>;
 }
 
-export async function buildGeminiBundle({ entries, matchTable, datasets, count = DEFAULT_COUNT, batchMax = 25, batches = 3, unresolved = UNRESOLVED_PRECEDENTS, now = new Date() }: BuildBundleOptions): Promise<BuildBundleResult> {
+export function priorBundleTargetIds(bundles: readonly PriorBundleRef[]) {
+    const ids: string[] = [];
+    for (const bundle of bundles) {
+        if (!bundle || !Array.isArray(bundle.targets))
+            throw new Error('Prior bundle is missing targets');
+        for (const target of bundle.targets) {
+            if (!target || typeof target.targetId !== 'string' || !target.targetId)
+                throw new Error('Prior bundle target is missing targetId');
+            ids.push(target.targetId);
+        }
+    }
+    return ids;
+}
+export async function buildGeminiBundle({ entries, matchTable, datasets, count = DEFAULT_COUNT, batchMax = 25, batches = 3, unresolved = UNRESOLVED_PRECEDENTS, now = new Date(), priorBundles = [] }: BuildBundleOptions): Promise<BuildBundleResult> {
     const ids = datasets.map(d => d.pin.id).sort();
     if (canonicalJson(ids) !== canonicalJson(['foundation', 'sr-legacy']))
         throw new Error('Bundle needs exactly the foundation and sr-legacy pins');
-    const selection = selectBundleTargets(entries, matchTable, { count, batchMax, batches });
+    const priorIds = priorBundleTargetIds(priorBundles);
+    const selection = selectBundleTargets(entries, matchTable, { count, batchMax, batches, priorIds });
     const ordered = [...datasets].sort((a, b) => a.pin.id.localeCompare(b.pin.id));
     const sourceVersions: SourceVersion[] = ordered.map(d => ({ dataset: d.pin.id, release: d.pin.release, file: d.pin.fileName, sha256: String(d.pin.sha256) }));
     // Index each pinned release once, through the same audit path `suggest` uses.
@@ -596,10 +623,63 @@ export async function buildGeminiBundle({ entries, matchTable, datasets, count =
         sourceVersions,
         manifestDigest,
         inputDigest,
-        selection: { rule: SELECTION_RULE, count: targets.length, excludedPublishedCount: selection.excludedPublishedCount, excludedAssignedCount: selection.excludedAssignedCount },
+        selection: {
+            rule: priorBundles.length ? SELECTION_RULE + PRIOR_BUNDLE_RULE_SUFFIX : SELECTION_RULE,
+            count: targets.length,
+            excludedPublishedCount: selection.excludedPublishedCount,
+            excludedAssignedCount: selection.excludedAssignedCount,
+            // Omitted when no prior bundle was supplied, so a regeneration of
+            // bundle 1 (no prior bundles) keeps the original selection keys.
+            ...(priorBundles.length ? { excludedPriorBundleCount: selection.excludedPriorBundleCount } : {}),
+        },
         targets,
     };
     return { bundle, eligibleCount: selection.eligibleCount, candidateTotals, skippedRecords: { foundation: indexed[0].skipped, 'sr-legacy': indexed[1].skipped } };
+}
+
+/** Targets per Drive chunk. Eight chunks cover a 200-target bundle. */
+export const BUNDLE_CHUNK_SIZE = 25;
+export interface GeminiBundleChunk extends GeminiBundle {
+    /** Present only on a chunk file. part is 1-based. */
+    chunk: { part: number; parts: number };
+}
+export interface BundleChunkManifest {
+    bundleId: string;
+    inputDigest: string;
+    totalTargets: number;
+    /** sha256 hex of the canonical JSON of the unchunked bundle. */
+    bundleSha256: string;
+    chunks: { file: string; targetIds: string[] }[];
+}
+export function chunkFileName(bundleId: string, part: number, parts: number) {
+    return `gemini-bundle-${bundleId}-part-${String(part).padStart(2, '0')}-of-${String(parts).padStart(2, '0')}.json`;
+}
+/**
+ * Splits a bundle into 25-target chunk envelopes plus a manifest. Each chunk
+ * is the full bundle envelope with that slice of targets and a chunk marker.
+ * The manifest's bundleSha256 is the unchunked bundle, which stays the
+ * validator's reference.
+ */
+export function chunkGeminiBundle(bundle: GeminiBundle): { chunks: GeminiBundleChunk[]; manifest: BundleChunkManifest } {
+    const parts = Math.ceil(bundle.targets.length / BUNDLE_CHUNK_SIZE);
+    const chunks: GeminiBundleChunk[] = [];
+    for (let i = 0; i < parts; i++) {
+        const targets = bundle.targets.slice(i * BUNDLE_CHUNK_SIZE, (i + 1) * BUNDLE_CHUNK_SIZE);
+        chunks.push({ ...bundle, targets, chunk: { part: i + 1, parts } });
+    }
+    return {
+        chunks,
+        manifest: {
+            bundleId: bundle.bundleId,
+            inputDigest: bundle.inputDigest,
+            totalTargets: bundle.targets.length,
+            bundleSha256: canonicalDigest(bundle),
+            chunks: chunks.map(chunk => ({
+                file: chunkFileName(bundle.bundleId, chunk.chunk.part, chunk.chunk.parts),
+                targetIds: chunk.targets.map(target => target.targetId),
+            })),
+        },
+    };
 }
 
 /** Header placeholders in docs/nutrition/gemini-research-prompt.md. */

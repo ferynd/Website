@@ -3,6 +3,8 @@ import { mkdtemp, readdir, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { researchCli, packetForJobs, isResearchCliEntry } from './researchCli';
+import { readManifest } from './manifestReader';
+import { readMatchTable } from './matchTable';
 import { createFileResearchStore } from './fileResearchStore';
 import { buildResearchPackets, canonicalRequestBody } from '../../public/shared/nutrition/research/researchPacket.js';
 import type { ResearchRequest } from '../../public/shared/nutrition/research/researchPacket.js';
@@ -279,6 +281,59 @@ it('private --verify-source without --source keeps reviewer attestation', async 
     const sourceKey = attested.proposal!.assistantSourceKeys!.s1;
     expect(attested.proposal!.revisionDraft!.sources[sourceKey].permittedUse).toBe('review_required');
     expect(fetch).not.toHaveBeenCalled();
+});
+it('reproduces A1 from an empty store when published ids are included, and skips them by default', async () => {
+    const replay = await researchCli(['plan', '--wave', 'A', '--max', '25', '--include-published'], { output }) as {
+        parentBatchId: string;
+        excludedPublishedCount: number;
+        jobs: { target: { manifestId: string } }[];
+    };
+    expect(replay.parentBatchId).toBe('rb-de5702452450983345068f40');
+    expect(replay.jobs).toHaveLength(25);
+    expect(replay.excludedPublishedCount).toBe(0);
+    const skipped = await researchCli(['plan', '--wave', 'A', '--max', '25'], { output }) as typeof replay;
+    const published = new Set((await readMatchTable()).map(entry => entry.manifestId));
+    const waveAPublished = (await readManifest()).filter(entry => entry.priority === 1 && entry.kind === 'generic' && entry.sourceStrategy === 'usda-first' && published.has(entry.id));
+    expect(skipped.excludedPublishedCount).toBe(waveAPublished.length);
+    expect(skipped.excludedPublishedCount).toBeGreaterThan(0);
+    expect(skipped.parentBatchId).not.toBe(replay.parentBatchId);
+    expect(skipped.jobs.every(job => !published.has(job.target.manifestId))).toBe(true);
+});
+it('replans an unchanged wave to the same batch and resumes the ids a partial run did not keep', async () => {
+    const root = await dir();
+    const plan = ['plan', '--wave', 'A', '--max', '4', '--include-published', '--store', root];
+    const first = await researchCli(plan, { output }) as { parentBatchId: string; jobs: { target: { manifestId: string } }[] };
+    const second = await researchCli(plan, { output }) as typeof first;
+    expect(second.parentBatchId).toBe(first.parentBatchId);
+    expect(second.jobs.map(job => job.target.manifestId)).toEqual(first.jobs.map(job => job.target.manifestId));
+    expect(await readdir(root)).toEqual([]);
+    const written = await researchCli([...plan, '--write'], { output }) as typeof first;
+    expect(written.parentBatchId).toBe(first.parentBatchId);
+    const store = await createFileResearchStore(root);
+    const saved = (await store.list({ limit: 100 })).items;
+    expect(saved).toHaveLength(4);
+    expect(new Set(saved.map(job => job.jobId)).size).toBe(4);
+    // A second write does not duplicate those jobs; it advances to the next ids.
+    const advanced = await researchCli([...plan, '--write'], { output }) as typeof first;
+    expect(advanced.parentBatchId).not.toBe(written.parentBatchId);
+    const both = (await store.list({ limit: 100 })).items;
+    expect(both).toHaveLength(8);
+    expect(new Set(both.map(job => job.target.manifestId)).size).toBe(8);
+    const resumedRoot = await dir();
+    const resumedPlan = ['plan', '--wave', 'A', '--max', '6', '--include-published', '--store', resumedRoot];
+    const batch = await researchCli([...resumedPlan, '--write'], { output }) as typeof first;
+    const ids = batch.jobs.map(job => job.target.manifestId);
+    await researchCli(['validate', '--store', resumedRoot, '--write'], { output });
+    const file = path.join(resumedRoot, 'jobs.json');
+    const rows = JSON.parse(await readFile(file, 'utf8')) as { target: { manifestId: string } }[];
+    const kept = new Set(ids.slice(0, 3));
+    await writeFile(file, JSON.stringify(rows.filter(job => kept.has(job.target.manifestId))) + '\n');
+    const resumed = await researchCli(['plan', '--wave', 'A', '--max', '3', '--include-published', '--write', '--store', resumedRoot], { output }) as typeof first;
+    expect(resumed.jobs.map(job => job.target.manifestId)).toEqual(ids.slice(3));
+    const after = JSON.parse(await readFile(file, 'utf8')) as { target: { manifestId: string }; jobId: string }[];
+    expect(after).toHaveLength(6);
+    expect(new Set(after.map(job => job.jobId)).size).toBe(6);
+    expect(after.filter(job => kept.has(job.target.manifestId))).toHaveLength(3);
 });
 it('treats a vite-node launch with a CLI command as the entry, and nothing else', () => {
     const script = path.resolve('scripts/nutrition/researchCli.ts');

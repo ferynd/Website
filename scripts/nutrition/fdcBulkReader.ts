@@ -115,6 +115,41 @@ export interface BulkIndexReport {
     skippedRecords: number;
     skippedFdcIds: (number | null)[];
     failureCategories: Record<string, number>;
+    /** 'hit' when the store already holds this dataset file's pin checksum. */
+    indexCache: 'hit' | 'miss';
+    /** 'index cache hit' on a hit, so operators can see the shortcut in the CLI JSON. */
+    message: string;
+}
+/** Cache key for the dataset-level index marker. Additive: old stores lack this key and re-index once. */
+export function bulkDatasetMarkerKey(pin: { id: string; release: string }) {
+    return `fdc_bulk_dataset:${pin.id}:${pin.release}`;
+}
+interface DatasetIndexMarker {
+    datasetSha256: string;
+    count: number;
+    total: number;
+    skippedRecords: number;
+    skippedFdcIds: (number | null)[];
+    failureCategories: Record<string, number>;
+}
+function indexMarker(data: unknown, datasetSha256: string): DatasetIndexMarker | null {
+    if (!data || typeof data !== 'object')
+        return null;
+    const marker = data as DatasetIndexMarker;
+    if (marker.datasetSha256 !== datasetSha256 || typeof marker.count !== 'number' || typeof marker.total !== 'number' || typeof marker.skippedRecords !== 'number' || !Array.isArray(marker.skippedFdcIds) || !marker.failureCategories || typeof marker.failureCategories !== 'object')
+        return null;
+    return marker;
+}
+function reportFromMarker(marker: DatasetIndexMarker, indexCache: 'hit' | 'miss'): BulkIndexReport {
+    return {
+        count: marker.count,
+        total: marker.total,
+        skippedRecords: marker.skippedRecords,
+        skippedFdcIds: [...marker.skippedFdcIds],
+        failureCategories: { ...marker.failureCategories },
+        indexCache,
+        message: indexCache === 'hit' ? 'index cache hit' : 'indexed',
+    };
 }
 
 /**
@@ -124,18 +159,34 @@ export interface BulkIndexReport {
  * Report only record IDs and sanitized failure categories, never nutrient values.
  */
 export async function indexBulk(file: string, pin: DatasetPin, cache: SourceCache): Promise<BulkIndexReport> {
+    // Hash the file every time so a changed file still fails the pin check.
+    // Re-parsing is what the cache hit skips: the marker stores the pin's
+    // dataset sha256 beside the indexed records. A store without that marker
+    // (older than this field) re-indexes once and then records it.
+    if (!pin.sha256 || !/^sha256:[a-f0-9]{64}$/.test(pin.sha256))
+        throw new Error('Dataset is unpinned');
+    const bytes = await readFile(file);
+    if ('sha256:' + createHash('sha256').update(bytes).digest('hex') !== pin.sha256)
+        throw new Error('Dataset checksum mismatch');
+    const markerKey = bulkDatasetMarkerKey(pin);
+    const cached = indexMarker((await cache.get(markerKey))?.data, pin.sha256);
+    if (cached)
+        return reportFromMarker(cached, 'hit');
     const audit = await auditPinnedBulk(file, pin);
     if (audit.duplicateCount)
         throw new PermanentSourceError('Duplicate food ID');
     for (const food of audit.foods)
         await cache.set(`fdc_bulk:${pin.release}:${food.fdcId}`, food);
-    return {
+    const marker: DatasetIndexMarker = {
+        datasetSha256: pin.sha256,
         count: audit.parsedCount,
         total: audit.total,
         skippedRecords: audit.failures.length,
         skippedFdcIds: audit.failures.map(failure => failure.fdcId),
         failureCategories: audit.failureCategories,
     };
+    await cache.set(markerKey, marker);
+    return reportFromMarker(marker, 'miss');
 }
 /** Cache key for one pinned bulk record. The release is part of the key, so releases never alias. */
 export function bulkCacheKey(release: string, fdcId: unknown) {

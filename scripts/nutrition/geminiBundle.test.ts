@@ -1,12 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { FDC_NUTRIENT_ENTRIES } from '../../public/shared/nutrition/research/fdcNutrientMap.js';
 import { PROFILE_FIELDS } from '../../public/shared/nutrition/research/profileFields.js';
 import { validateManifest } from './manifestReader';
 import { validateMatchTable } from './matchTable';
-import { buildGeminiBundle, canonicalDigest, findConflicts, renderPrompt, selectBundleTargets, stemOf, KEY_FIELDS, type BundleDataset } from './geminiBundle';
-import { geminiBundleCli } from './geminiBundleCli';
+import { buildGeminiBundle, canonicalDigest, chunkGeminiBundle, findConflicts, PRIOR_BUNDLE_RULE_SUFFIX, renderPrompt, selectBundleTargets, SELECTION_RULE, stemOf, KEY_FIELDS, type BundleDataset } from './geminiBundle';
+import { geminiBundleCli, writeGeminiBundleFiles } from './geminiBundleCli';
 
 const DIR = 'scripts/fixtures/nutrition/gemini-bundle';
 const json = async (name: string) => JSON.parse(await readFile(`${DIR}/${name}`, 'utf8'));
@@ -42,6 +44,32 @@ describe('selection', () => {
         // Eligible: 9 generic usda-first entries (coconut milk is manufacturer-first, salt is an additive, cola is branded).
         expect(s).toMatchObject({ eligibleCount: 9, excludedPublishedCount: 1, excludedAssignedCount: 2 });
         expect(selectBundleTargets(await entries(), await table(), { count: 3, ...REPLAY }).selected.map(e => e.id)).toEqual(EXPECTED_ORDER.slice(0, 3));
+    });
+    it('excludes prior-bundle ids as their own count and leaves a build without prior bundles unchanged', async () => {
+        const list = await entries(), match = await table();
+        const plain = selectBundleTargets(list, match, { count: 200, ...REPLAY });
+        expect(plain.excludedPriorBundleCount).toBe(0);
+        expect(plain.selected.map(entry => entry.id)).toEqual(EXPECTED_ORDER);
+        const priorIds = ['pear-raw', 'lentils-boiled-drained-without-added-salt', 'apple-with-skin-raw', 'banana-raw'];
+        const withPrior = selectBundleTargets(list, match, { count: 200, ...REPLAY, priorIds });
+        // pear and lentils are neither published nor in the A1-A3 reservation.
+        // apple is already published and banana is already assigned, so they stay out of this count.
+        expect(withPrior.excludedPriorBundleCount).toBe(2);
+        expect(withPrior.excludedPublishedCount).toBe(plain.excludedPublishedCount);
+        expect(withPrior.excludedAssignedCount).toBe(plain.excludedAssignedCount);
+        expect(withPrior.selected.map(entry => entry.id)).toEqual(EXPECTED_ORDER.filter(id => !priorIds.slice(0, 2).includes(id)));
+        const built = await buildGeminiBundle({
+            entries: list, matchTable: match, datasets: await datasets(), count: 200,
+            now: new Date('2026-11-11T12:00:00Z'), unresolved: UNRESOLVED, ...REPLAY,
+            priorBundles: [{ targets: priorIds.map(targetId => ({ targetId })) }],
+        });
+        expect(built.bundle.selection.rule).toBe(SELECTION_RULE + PRIOR_BUNDLE_RULE_SUFFIX);
+        expect(built.bundle.selection.excludedPriorBundleCount).toBe(2);
+        expect(built.bundle.targets.map(target => target.targetId)).toEqual(withPrior.selected.map(entry => entry.id));
+        const untouched = await build();
+        expect(untouched.bundle.selection).toEqual({ rule: SELECTION_RULE, count: 6, excludedPublishedCount: 1, excludedAssignedCount: 2 });
+        expect(untouched.bundle.inputDigest).toBe((await build()).bundle.inputDigest);
+        expect(untouched.bundle.targets.map(target => target.targetId)).toEqual(EXPECTED_ORDER);
     });
     it('skips a newly published id even if it is beyond the A1-A3 reservations', async () => {
         const raw = await json('match-table.json');
@@ -195,5 +223,51 @@ describe('prompt and CLI', () => {
         await expect(geminiBundleCli(['build'])).rejects.toThrow('--out required');
         await expect(geminiBundleCli(['build', '--out', '/tmp/x', '--count', '0'])).rejects.toThrow('positive integer');
         await expect(geminiBundleCli(['build', '--out', '/tmp/x'], { env: {} })).rejects.toThrow('No file for dataset');
+        await expect(geminiBundleCli(['build', '--chunked'])).rejects.toThrow('--out required');
+        await expect(geminiBundleCli(['build', '--out', '/tmp/x', '--prior-bundle'])).rejects.toThrow('Flag requires a value');
+    });
+    it('writes 25-target chunks that cover the unchunked build once, in order', async () => {
+        const first = await build();
+        const second = await build();
+        const { chunks, manifest } = chunkGeminiBundle(first.bundle);
+        expect(chunks.flatMap(chunk => chunk.targets.map(target => target.targetId))).toEqual(first.bundle.targets.map(target => target.targetId));
+        expect(new Set(chunks.flatMap(chunk => chunk.targets.map(target => target.targetId))).size).toBe(first.bundle.targets.length);
+        expect(manifest.inputDigest).toBe(second.bundle.inputDigest);
+        expect(manifest.bundleId).toBe(second.bundle.bundleId);
+        expect(manifest.bundleSha256).toBe(canonicalDigest(first.bundle));
+        expect(manifest.totalTargets).toBe(first.bundle.targets.length);
+        expect(manifest.chunks.map(chunk => chunk.targetIds)).toEqual(chunks.map(chunk => chunk.targets.map(target => target.targetId)));
+        const many = {
+            ...first.bundle,
+            targets: Array.from({ length: 30 }, (_, index) => ({ ...first.bundle.targets[index % first.bundle.targets.length], targetId: `t-${String(index).padStart(2, '0')}` })),
+        };
+        const split = chunkGeminiBundle(many);
+        expect(split.chunks.map(chunk => chunk.targets.length)).toEqual([25, 5]);
+        expect(split.chunks.map(chunk => chunk.chunk)).toEqual([{ part: 1, parts: 2 }, { part: 2, parts: 2 }]);
+        expect(split.chunks.flatMap(chunk => chunk.targets.map(target => target.targetId))).toEqual(many.targets.map(target => target.targetId));
+        expect(split.manifest.bundleSha256).toBe(canonicalDigest(many));
+        expect(split.manifest.inputDigest).toBe(many.inputDigest);
+        const out = await mkdtemp(path.join(tmpdir(), 'ct63-chunks-'));
+        try {
+            await writeGeminiBundleFiles(out, many, 'prompt', { chunked: true });
+            expect((await readdir(out)).sort()).toEqual([
+                `gemini-bundle-${many.bundleId}-manifest.json`,
+                `gemini-bundle-${many.bundleId}-part-01-of-02.json`,
+                `gemini-bundle-${many.bundleId}-part-02-of-02.json`,
+                'gemini-prompt.md',
+            ].sort());
+            const onDisk = JSON.parse(await readFile(path.join(out, `gemini-bundle-${many.bundleId}-manifest.json`), 'utf8'));
+            expect(onDisk.bundleSha256).toBe(canonicalDigest(many));
+            expect(onDisk.inputDigest).toBe(many.inputDigest);
+            expect(onDisk.totalTargets).toBe(30);
+            const part = JSON.parse(await readFile(path.join(out, onDisk.chunks[0].file), 'utf8'));
+            expect(part.targets.map((target: { targetId: string }) => target.targetId)).toEqual(onDisk.chunks[0].targetIds);
+            expect(part.chunk).toEqual({ part: 1, parts: 2 });
+            expect(part.bundleId).toBe(many.bundleId);
+            expect(part.inputDigest).toBe(many.inputDigest);
+        }
+        finally {
+            await rm(out, { recursive: true, force: true });
+        }
     });
 });
