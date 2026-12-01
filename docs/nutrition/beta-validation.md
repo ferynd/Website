@@ -4,7 +4,7 @@ Rollout decision V5 (James, 2026-11-10): validate the full ingredient creation a
 
 The isolated project is `jlb-calorietracker-beta` (display name CalorieTracker Beta). James confirmed it under his #79 confirmation rule on 2026-11-10. Production (`jlb-calorietracker`) is never part of this runbook. The V5 prerequisite save path is merged (PR #218, `267942f`).
 
-**Status: the live run has NOT YET RUN. It is blocked on four console setup steps in the beta project.** Until then, the local evidence is the chained flow test ([betaFlowValidation.test.js](../../public/tools/CalorieTracker/nutrition/betaFlowValidation.test.js)). See [Results](#results).
+**Status: the live run has NOT YET RUN. The four console setup steps were completed on 2026-12-01 (see Results). What remains is the supervised session itself: step L1 (beta rules), step L2 (throwaway local build), the G2 meal-save decision (James), and capturing the test user UID at the session.** Until then, the local evidence is the chained flow test ([betaFlowValidation.test.js](../../public/tools/CalorieTracker/nutrition/betaFlowValidation.test.js)). See [Results](#results).
 
 ## Rules for every beta session
 
@@ -35,14 +35,16 @@ Verified by the orchestrator on 2026-11-11 at about 01:50 CT, with the credentia
 
 Conclusion: a live beta run cannot be completed until the beta setup is verified: enable the Cloud Firestore API, confirm or create the (default) Firestore database, register a web app, and create a test auth user. A 403 for a disabled API is not proof that no database exists. CLI POST-type operations are blocked in this sandbox by the egress proxy (HTTP 411, the same failure that blocked `firebase projects:addfirebase`), so these are Firebase Console steps for James or a supervised browser session. No CLI project mutation was attempted, the production project was not touched, and no rules were deployed anywhere.
 
-## Remaining beta setup (console, beta only, in order)
+## Beta setup (console, beta only, in order)
+
+**All four steps were completed on 2026-12-01; see Results. This section is kept as the record of how the beta project was set up and how to redo it.**
 
 Do each step with **CalorieTracker Beta (`jlb-calorietracker-beta`)** selected in the console project picker. Check the project id on the page before each click. Do not use the CLI for these steps: POST requests from this sandbox fail with HTTP 411 at the egress proxy.
 
 1. **Enable the Cloud Firestore API.** Google Cloud Console → APIs & Services → Library → search "Cloud Firestore API" → Enable (direct path: `console.cloud.google.com/apis/library/firestore.googleapis.com?project=jlb-calorietracker-beta`). Creating the database in step 2 may also enable it; record which happened.
 2. **Confirm or create the (default) Firestore database.** After the API is enabled, list the beta databases. If `(default)` does not exist, Firebase Console → CalorieTracker Beta → Build → Firestore Database → Create database. Keep the database id `(default)`. Choose a location (it cannot be changed later) and start in **production mode**, so everything is denied until the beta rules from step L1 are in place. Do not choose test mode.
 3. **Register a web app.** Firebase Console → Project settings (gear) → General → Your apps → Add app → Web. Use a nickname such as `calorietracker-beta-web` and do not set up Hosting. Save the config object to a private file outside the checkout. It is used only in step L2.
-4. **Create a test auth user and check local sign-in authorization.** Firebase Console → Build → Authentication → Get started → Sign-in method → enable Email/Password. Then Users → Add user with a synthetic address (not James's account) and a generated password kept privately. Under Authentication → Settings → Authorized domains, check whether `localhost` is listed. Firebase projects created after April 28, 2025 do **not** include it by default. If using the local beta UI requires it, add `localhost` to **the beta project's** authorized domains only and remove it after the test. A second synthetic user is optional; it makes the cross-user part of flow 6 checkable live. Reference: [Firebase Authentication FAQ](https://firebase.google.com/docs/auth/faq-and-troubleshooting).
+4. **Create a test auth user and check local sign-in authorization.** Firebase Console → Build → Authentication → Get started → Sign-in method → enable Email/Password. Then Users → Add user with a synthetic address (not James's account) and a generated password kept privately. The password is held in Pumpkin's private store outside the checkout. **Keep this test account for future beta runs (James, 2026-12-01); do not delete it during cleanup.** Its UID was not captured at creation (the console never displays it); capture the UID during the V5 live session and record it in Results. Under Authentication → Settings → Authorized domains, check whether `localhost` is listed. Firebase projects created after April 28, 2025 do **not** include it by default. If using the local beta UI requires it, add `localhost` to **the beta project's** authorized domains only and remove it after the test. A second synthetic user is optional; it makes the cross-user part of flow 6 checkable live. Reference: [Firebase Authentication FAQ](https://firebase.google.com/docs/auth/faq-and-troubleshooting).
 
 Afterwards, re-run the read-only checks: `firestore:databases:list --project jlb-calorietracker-beta` should list `(default)`, and `apps:list --project jlb-calorietracker-beta` should list the web app. Record both in [Results](#results).
 
@@ -76,8 +78,8 @@ After the flows: confirm that `dailyEntries` and `foodItems` for the test user a
 ### Cleanup
 
 - Delete every test document under `artifacts/default-app-id/users/<test uid>/` in the beta Firestore Console (the rules deny client deletes of ingredient documents; the console is not bound by the rules). Alternatively, delete the beta database itself if no further beta run is planned.
-- Delete the test user(s) in Authentication → Users.
-- Delete the throwaway worktree from step L2 and the private beta config file if it is no longer needed.
+- Keep the test user account for future beta runs (James, 2026-12-01). Delete only its test documents (above); do not delete the account in Authentication → Users.
+- Delete the throwaway worktree from step L2. Keep the private beta config file and the test account record with the beta setup records for future runs.
 - Remove `/tmp/fbhome`.
 - In the repository checkout, confirm `git status` is clean and both flags in `capabilities.js` are still `false`.
 - Record the cleanup in the log.
@@ -115,4 +117,5 @@ These are documented instead of worked around. None is fixed here, because this 
 | --- | --- | --- |
 | 2026-11-11 | Beta state check (orchestrator, read-only CLI) | See [Verified beta state](#verified-beta-state): Firestore API not enabled, no database, no apps. |
 | 2026-11-11 | Live run | **NOT YET RUN.** Blocked on the four console setup steps. Flow 7b is also blocked live by gaps G1 and G2. |
+| 2026-12-01 | Beta console setup (supervised browser session) | All four setup steps completed in `jlb-calorietracker-beta`: the Cloud Firestore API is enabled and the `(default)` database created (Firestore Native, Standard edition, location nam5, production mode rules); web app `calorietracker-beta-web` registered (app id `1:94545123847:web:1107151059cb93b900a8a2`; config held in a private file outside the checkout); Email/Password provider enabled (Email link not enabled); test user `beta-tester@example.com` created, password held privately, account kept for future beta runs per James's 2026-12-01 decision; authorized domains already listed `localhost` by default, nothing added. Test user UID not yet captured; capture it during the live session and record it here. Production untouched; no billing change; no rules deployed. |
 | 2026-11-11 | Chained flow validation (local) | `betaFlowValidation.test.js` 7 passed (7). CalorieTracker `npm test`: 50 files, 1209 tests passed. Both shipped write flags false. |
