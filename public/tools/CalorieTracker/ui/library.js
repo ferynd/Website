@@ -147,7 +147,7 @@ export function wireLibrary(getUid) {
         // its basis and the commit below keeps the revision as the base. A brand-new researched
         // profile has no base at all: the commit needs an explicit create payload (identity,
         // dims, and a per-100g basis in the researched state) or it refuses the save.
-        const researchedState = applied.researchEvidence?.[0]?.identityMatch?.state || 'raw';
+        const researchedState = applied.researchEvidence?.at(-1)?.identityMatch?.state || 'raw';
         const create = item?.scope === 'curated' && base ? {
             identity: { canonicalName: item.canonicalName || applied.name, category: item.category || 'other', kind: item.kind || 'generic' },
             variant: { dims: item.dims || { state: base.basis?.state }, overrides: { catalogId: CURATED_CATALOG_ID, variantId: item.variantId, revision: base.revision } },

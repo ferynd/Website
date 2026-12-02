@@ -195,6 +195,26 @@ describe('Library wiring', () => {
         expect([...port.docs.keys()].some(path => path.includes('ingredientVariants'))).toBe(true);
     });
 
+    it('saves a brand-new profile with the variant and basis state the research reported', async () => {
+        const { wireLibrary } = await import('./library.js');
+        wireLibrary(() => 'owner');
+        el('library-query').value = 'Synthetic grain';
+        await el('library-research').click();
+        const request = parsePacket(el('library-copy').value);
+        const response = withMeasured(responseFor(request), { calories: 350, protein: 12, carbs: 70, fat: 2 });
+        response.results[0].identityMatch.state = 'cooked';
+        el('library-response').value = JSON.stringify(response);
+        await el('library-apply').click();
+        await el('library-save').click();
+        expect(el('library-message').textContent).toContain('Saved revision 1 to your private library');
+        const variantDoc = [...port.docs.values()].find(doc => doc && doc.dims);
+        expect(variantDoc, 'a variant document was written').toBeTruthy();
+        expect(variantDoc.dims.state).toBe('cooked');
+        const revisionDoc = [...port.docs.values()].find(doc => doc && doc.basis);
+        expect(revisionDoc, 'a revision document was written').toBeTruthy();
+        expect(revisionDoc.basis.state).toBe('cooked');
+    });
+
     it('saves a private override of a curated profile with the curated revision as its basis', async () => {
         const { wireLibrary } = await import('./library.js');
         wireLibrary(() => 'owner');
