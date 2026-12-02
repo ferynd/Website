@@ -347,8 +347,9 @@ service cloud.firestore {
           && get(ingredientVariant(userId,d.variantId)).data.headRevision == d.revision - 1
         );
       }
-      function validBasedOn(b) {
+      function validBasedOn(b, head, identityId) {
         return b == null || (b is map
+          && head.overrides != null
           && b.keys().hasAll(['refVersion','scope','namespace','identityId','variantId','revision','revisionId','contentHash'])
           && b.keys().hasOnly(['refVersion','scope','namespace','identityId','variantId','revision','revisionId','contentHash'])
           && b.refVersion is int && b.refVersion == 1
@@ -357,7 +358,10 @@ service cloud.firestore {
           && b.variantId is string && b.variantId.matches('[a-z0-9]+(-[a-z0-9]+)*')
           && b.revision is int && b.revision >= 1
           && b.revisionId == b.variantId + '~r' + string(b.revision)
-          && ingredientHash(b.contentHash));
+          && ingredientHash(b.contentHash)
+          && b.variantId == head.overrides.variantId
+          && b.revision == head.overrides.revision
+          && b.identityId == identityId);
       }
       function validRevision(d) {
         let head = getAfter(ingredientVariant(userId,d.variantId)).data;
@@ -370,7 +374,7 @@ service cloud.firestore {
           && ingredientHash(d.contentHash) && d.idempotencyKey is string && d.idempotencyKey.size() <= 100
           && d.basis is map && d.basis.keys().hasOnly(['kind','state'])
           && d.basis.kind == 'per_100g_edible' && ingredientText(d.basis.state,120)
-          && validBasedOn(d.get('basedOn',null))
+          && validBasedOn(d.get('basedOn',null), head, d.identityId)
           && ingredientRevisionContents(d)
           && d.createdAt == request.time && validSupersedes(d);
       }
