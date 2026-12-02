@@ -326,6 +326,7 @@ export async function applyResearchResponse(workspace, input) {
         const evidence = {
             requestId: request.requestId,
             targetId: result.targetId,
+            identityMatch: structuredClone(result.identityMatch || null),
             verification: 'unverified',
             sources: structuredClone(result.sources || []),
             unresolved: structuredClone(result.unresolved || []),

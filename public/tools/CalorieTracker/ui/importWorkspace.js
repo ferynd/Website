@@ -12,7 +12,7 @@ import { activateTab } from './dashboard.js';
 
 const text = (node, value) => { if (node) node.textContent = value == null ? '' : String(value); };
 
-function show(workspace) {
+function show(workspace, onConfirmCandidate = null) {
     const stage = document.getElementById('import-stage');
     const output = document.getElementById('import-output');
     const caps = workspace?.capabilities;
@@ -52,7 +52,7 @@ function show(workspace) {
             button.type = 'button';
             button.className = 'btn btn-secondary btn-sm';
             button.textContent = candidate.compatibility === 'conflict' ? `Confirm conflict: ${candidate.canonicalName || candidate.variantId}` : `Use ${candidate.canonicalName || candidate.variantId}`;
-            button.addEventListener('click', () => run(async current => confirmWorkspace(current, line.lineId, candidate.variantId ?? candidate.ref?.variantId, await matchPorts(current.ownerUid), { acknowledgeConflict: candidate.compatibility === 'conflict' })));
+            button.addEventListener('click', () => onConfirmCandidate?.(line, candidate));
             output.append(button);
         }
     }
@@ -136,7 +136,7 @@ export function wireImportWorkspace(getUid) {
     const resume = () => {
         const uid = owner();
         workspace = uid ? readWorkspaceDraft(uid) || createWorkspace(uid).workspace : null;
-        show(workspace);
+        show(workspace, confirmCandidate);
     };
     // Import actions never write foods or diary entries, so a failure or cancel always leaves them unchanged.
     const run = async (action, { abandon = false } = {}) => {
@@ -155,9 +155,12 @@ export function wireImportWorkspace(getUid) {
         if (result?.ok === false) text(message, `Import failed: ${result.error || 'import failed'}. ${WORKSPACE_UNCHANGED_NOTICE}`);
         else if (abandon) text(message, `Import cancelled. ${result?.workspace?.notice || WORKSPACE_UNCHANGED_NOTICE}`);
         else text(message, '');
-        show(workspace);
+        show(workspace, confirmCandidate);
         persist();
     };
+    // Candidate buttons are rendered by the module-level show(), which cannot see run;
+    // the confirmation action is passed in as a callback instead.
+    const confirmCandidate = (line, candidate) => run(async current => confirmWorkspace(current, line.lineId, candidate.variantId ?? candidate.ref?.variantId, await matchPorts(current.ownerUid), { acknowledgeConflict: candidate.compatibility === 'conflict' }));
     document.getElementById('import-run')?.addEventListener('click', () => run(current => importWorkspaceInput(current, document.getElementById('import-text')?.value || '', { kind: document.getElementById('import-kind')?.value || 'ingredient_list' })));
     document.getElementById('import-instructions')?.addEventListener('click', () => copyText(instructionsWorkspace().text));
     document.getElementById('import-match')?.addEventListener('click', () => run(async current => matchWorkspace(current, await matchPorts(current.ownerUid))));
