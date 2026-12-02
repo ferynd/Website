@@ -143,17 +143,27 @@ export function wireLibrary(getUid) {
         const item = researchTarget?.item || null;
         const base = applied.baseRevision || researchTarget?.revision || null;
         // A curated profile is never edited; saving it creates the owner's private override copy.
+        // The override draft is built from the curated revision, so the create payload carries
+        // its basis and the commit below keeps the revision as the base. A brand-new researched
+        // profile has no base at all: the commit needs an explicit create payload (identity,
+        // dims, and a per-100g basis in the researched state) or it refuses the save.
+        const researchedState = applied.researchEvidence?.[0]?.identityMatch?.state || 'raw';
         const create = item?.scope === 'curated' && base ? {
             identity: { canonicalName: item.canonicalName || applied.name, category: item.category || 'other', kind: item.kind || 'generic' },
             variant: { dims: item.dims || { state: base.basis?.state }, overrides: { catalogId: CURATED_CATALOG_ID, variantId: item.variantId, revision: base.revision } },
-            basedOn: item.ref, confirmNew: true,
+            basis: base.basis, basedOn: item.ref, confirmNew: true,
+        } : !item ? {
+            identity: { canonicalName: applied.name, category: 'other', kind: 'generic' },
+            variant: { dims: { state: researchedState } },
+            basis: { kind: 'per_100g_edible', state: researchedState },
+            confirmNew: true,
         } : null;
         const staged = stageLibraryEdit({ scope: 'private', ownerUid: create ? uid : (base?.ownerUid || uid), viewerUid: uid, base: create ? null : base, patch: { research: applied } });
         let store = null;
         // The store opens only when private writes are on; with them off nothing is read or written.
         if (libraryCapabilities().privateWrites) { try { store = await getIngredientStore(); } catch { /* reported as store_unavailable */ } }
         let result;
-        try { result = await commitLibraryEdit({ store, staged, base: create ? null : base, create, scope: 'private' }); } finally { store?.close(); }
+        try { result = await commitLibraryEdit({ store, staged, base, create, scope: 'private' }); } finally { store?.close(); }
         if (result.ok) {
             packetState = null;
             message(`Saved revision ${result.ref.revision} to your private library. Diary entries were not changed.`);
