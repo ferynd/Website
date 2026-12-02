@@ -122,6 +122,27 @@ function withMeasured(response, values) {
     return response;
 }
 
+async function createAdzukiOverride() {
+    const LABEL = { type: 'label', title: 'Synthetic pack label', version: 'pack-2026-03', publishedAt: '2026-03-01', accessedAt: '2026-11-10' };
+    const staged = stageLibraryEdit({ scope: 'private', ownerUid: 'owner', viewerUid: 'owner', base: harness.curated.revision, patch: { nutrients: { choline: 55 }, source: LABEL } });
+    const created = await commitLibraryEdit({
+        store: harness.store, staged, base: harness.curated.revision,
+        create: {
+            identity: { canonicalName: 'Adzuki bean', category: 'legumes', kind: 'generic' },
+            variant: { dims: { state: 'dry' }, overrides: { catalogId: 'nutrition-curated', variantId: 'adzuki-bean-dry', revision: 1 } },
+            basedOn: harness.curated.ref, confirmNew: true,
+        },
+    });
+    if (!created.ok) throw new Error('override create failed: ' + JSON.stringify(created));
+    return created;
+}
+
+const adzukiList = state => JSON.stringify({
+    kind: 'nutrition.ingredientList', schemaVersion: 1, registryVersion: 2,
+    meal: { title: 'Beta bowl', kind: 'single_portion', servings: { count: 1 } },
+    ingredients: [{ lineId: 'adzuki', name: 'Adzuki bean', quantity: { g: 100, basis: 'measured' }, variant: { state } }],
+});
+
 let port;
 beforeEach(async () => {
     vi.resetModules();
@@ -232,6 +253,42 @@ describe('Import Workspace wiring', () => {
         expect(adzuki.profile).toEqual({ kind: 'ingredient', ref: created.ref });
         expect(version.calculated.nutrients.choline.value).toBe(55);
         expect([...port.docs.keys()].some(path => path.includes('dailyEntries') || path.includes('foodItems'))).toBe(false);
+    });
+
+    it('keeps the curated candidate when the override revision cannot be resolved', async () => {
+        const created = await createAdzukiOverride();
+        // A corrupt override: the variant head remains, its revision document is gone, so
+        // resolving the effective profile reports the override ref with no revision.
+        const revisionPath = [...port.docs.keys()].find(path => path.includes('ingredientRevisions/' + created.ref.variantId));
+        expect(revisionPath, 'the override revision was written').toBeTruthy();
+        port.docs.delete(revisionPath);
+        const { wireImportWorkspace } = await import('./importWorkspace.js');
+        wireImportWorkspace(() => 'owner');
+        await el('tab-btn-import').click();
+        el('import-kind').value = 'ingredient_list';
+        el('import-text').value = adzukiList('dry');
+        await el('import-run').click();
+        await el('import-match').click();
+        const confirm = buttonWithText(el('import-output'), 'Use Adzuki bean');
+        expect(confirm, 'the curated candidate is still offered').toBeTruthy();
+        expect(confirm.textContent).toBe('Use Adzuki bean');
+        await confirm.click();
+        await el('import-review').click();
+        expect(el('import-output').textContent).toContain('protein 12');
+        expect(el('import-output').textContent).not.toContain('choline');
+    });
+
+    it('labels a conflicting override candidate as the user override', async () => {
+        await createAdzukiOverride();
+        const { wireImportWorkspace } = await import('./importWorkspace.js');
+        wireImportWorkspace(() => 'owner');
+        await el('tab-btn-import').click();
+        el('import-kind').value = 'ingredient_list';
+        el('import-text').value = adzukiList('cooked');
+        await el('import-run').click();
+        await el('import-match').click();
+        const confirm = buttonWithText(el('import-output'), 'Confirm conflict: Adzuki bean (your override)');
+        expect(confirm, 'the conflict button names the override').toBeTruthy();
     });
 });
 
