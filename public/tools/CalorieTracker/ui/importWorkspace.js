@@ -51,7 +51,8 @@ function show(workspace, onConfirmCandidate = null) {
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'btn btn-secondary btn-sm';
-            button.textContent = candidate.compatibility === 'conflict' ? `Confirm conflict: ${candidate.canonicalName || candidate.variantId}` : `Use ${candidate.canonicalName || candidate.variantId}`;
+            const label = `${candidate.canonicalName || candidate.variantId}${candidate.viaOverride ? ' (your override)' : ''}`;
+            button.textContent = candidate.compatibility === 'conflict' ? `Confirm conflict: ${label}` : `Use ${label}`;
             button.addEventListener('click', () => onConfirmCandidate?.(line, candidate));
             output.append(button);
         }
@@ -91,8 +92,9 @@ async function matchPorts(ownerUid) {
     let privateSearch = empty;
     let curatedSearch = empty;
     let loadRevision = async () => null;
+    let store = null;
     try {
-        const store = await getIngredientStore();
+        store = await getIngredientStore();
         privateSearch = async name => {
             try { return await store.searchPrivate(name); }
             catch { return { items: [] }; }
@@ -115,7 +117,27 @@ async function matchPorts(ownerUid) {
     try {
         const catalog = createCuratedCatalogSource();
         await catalog.open();
-        curatedSearch = name => catalog.search(name).catch(() => ({ items: [] }));
+        const searchCatalog = name => catalog.search(name).catch(() => ({ items: [] }));
+        curatedSearch = async name => {
+            const result = await searchCatalog(name);
+            if (!store) return result;
+            // A curated candidate the user has overridden resolves to the override: the
+            // candidate carries the override's ref, so confirming it pins the override
+            // revision and loadRevision loads the override's nutrients.
+            const items = await Promise.all((result.items || []).map(async item => {
+                if (item?.ref?.scope !== 'curated') return item;
+                try {
+                    const effective = await store.resolveEffectiveProfile(item.ref);
+                    // Substitute only a successfully resolved override revision. A missing or
+                    // corrupt result can still carry the override ref; pinning it would load
+                    // no revision, so the usable curated candidate stays in that case.
+                    if (effective?.revision && effective.ref && effective.ref.variantId !== item.ref.variantId)
+                        return { ...item, ref: effective.ref, variantId: effective.ref.variantId, viaOverride: true };
+                } catch { /* A failed override lookup leaves the curated candidate as-is. */ }
+                return item;
+            }));
+            return { ...result, items };
+        };
     } catch { /* The curated catalog can be absent offline. */ }
     return { privateSearch, curatedSearch, loadRevision };
 }

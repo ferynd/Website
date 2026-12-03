@@ -27,6 +27,7 @@ function classify(lineId, name, dims, matched) {
         aliases: candidate.aliases ?? [],
         compatibility: candidate.compatibility ?? compareVariants(dims, candidate.dims ?? {}),
         score: candidate.score ?? 0,
+        viaOverride: candidate.viaOverride === true,
     }));
     const named = value => nameOf(value) === nameOf(name);
     const pool = candidates.filter(candidate => candidate.score >= 1 || named(candidate.canonicalName) || (candidate.aliases ?? []).some(alias => named(alias.text ?? alias)));
