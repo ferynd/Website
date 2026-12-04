@@ -101,6 +101,31 @@ describe('meal store boundary (source only)', () => {
         await assertFails(saveV1(db, { versionId: ml + '~v9' }));
         await assertFails(saveV1(db, {}, { headVersion: 2, headVersionId: ml + '~v2' }));
     });
+    it('denies pairing with pre-existing orphan documents from before these rules', async () => {
+        const db = owner();
+        await assertSucceeds(saveV1(db));
+        // An orphan v2 version, as writable under the old generic rule, whose
+        // fields exactly match what a head advance to v2 would link to.
+        await env.withSecurityRulesDisabled(async (ctx) => {
+            const raw = ctx.firestore() as unknown as Firestore;
+            await setDoc(doc(raw, path('mealRecordVersions', ml + '~v2')), version(2));
+        });
+        // A head-only advance may not pair with the pre-existing version,
+        // which never passed the version create validation.
+        await assertFails(runTransaction(db, async (tx) => {
+            tx.update(doc(db, path('mealRecords', ml)), head(2));
+        }));
+    });
+    it('denies a standalone v1 version create against a pre-existing head', async () => {
+        const db = owner();
+        // An orphan head, as writable under the old generic rule, already
+        // pointing at the v1 version id with the matching hash.
+        await env.withSecurityRulesDisabled(async (ctx) => {
+            const raw = ctx.firestore() as unknown as Firestore;
+            await setDoc(doc(raw, path('mealRecords', ml)), head(1, { createdAt: Timestamp.fromMillis(1000) }));
+        });
+        await assertFails(setDoc(doc(db, path('mealRecordVersions', ml + '~v1')), version(1)));
+    });
     it('denies generic writes to the meal collections (no bypass around the specific rules)', async () => {
         const db = owner();
         await assertFails(setDoc(doc(db, path('mealRecords', ml)), { legacy: true }));

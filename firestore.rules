@@ -435,7 +435,12 @@ service cloud.firestore {
         let version = getAfter(mealVersion(userId, d.headVersionId)).data;
         return version.mealId == mealId && version.versionId == d.headVersionId
           && version.version == d.headVersion && version.contentHash == d.headContentHash
-          && version.ownerUid == userId;
+          && version.ownerUid == userId
+          // The linked version must be written by this transaction: if it
+          // already exists in the committed state, it never passed the
+          // version create validation (it may predate these rules), so the
+          // head may not pair with it.
+          && !exists(mealVersion(userId, d.headVersionId));
       }
       allow create: if validMealHead(request.resource.data) && validMealHeadLink(request.resource.data)
         && request.resource.data.headVersion == 1
@@ -483,7 +488,12 @@ service cloud.firestore {
           && d.graph is map && d.graph.keys().hasOnly(['nestedMealIds']) && d.graph.nestedMealIds is list
           && d.knownFacts is list && d.calculated is map && d.review is map && d.assumptions is map
           && (d.fit == null || d.fit is map) && d.provenance is map && d.versions is map
-          && d.createdAt == request.time && validMealSupersedes(d);
+          && d.createdAt == request.time && validMealSupersedes(d)
+          // A first version must arrive with its head in the same
+          // transaction: if a head already exists in the committed state,
+          // this create would pair with a head that was never validated
+          // alongside it.
+          && (d.version != 1 || !exists(mealHead(userId, d.mealId)));
       }
       allow create: if validMealVersion(request.resource.data);
       allow update, delete: if false;
