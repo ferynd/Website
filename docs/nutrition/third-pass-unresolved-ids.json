@@ -1,0 +1,744 @@
+{
+ "schema": "third-pass-unresolved-ids-v1",
+ "purpose": "The 184 #63 manifest targets whose third-pass source-identity verdict was UNRESOLVED, committed so later catalog waves can work from a repo record instead of re-deriving the set from the Drive verdict files. Ids are in manifest order (docs/nutrition/ingredient-catalog.json).",
+ "source": "Derived 2026-12-04 from the Drive file reviewed-source-identity-exceptions-v1 (the 390 blocked cases; Drive file id 1LUtp9BnaBcSPo83_jyjnfgkn8rOV8j8J), filtered to reviewerVerdict UNRESOLVED. See docs/nutrition/third-pass-source-records.md for the file hashes and the cross-validation record.",
+ "count": 184,
+ "items": [
+  {
+   "id": "sourdough-bread-wheat-as-sold",
+   "name": "Sourdough bread, wheat"
+  },
+  {
+   "id": "white-sandwich-bread-enriched-as-sold",
+   "name": "White sandwich bread, enriched"
+  },
+  {
+   "id": "aioli-as-sold",
+   "name": "Aioli"
+  },
+  {
+   "id": "apple-butter-unsweetened-as-sold",
+   "name": "Apple butter, unsweetened"
+  },
+  {
+   "id": "chili-garlic-sauce-as-sold",
+   "name": "Chili garlic sauce"
+  },
+  {
+   "id": "coconut-aminos-as-sold",
+   "name": "Coconut aminos"
+  },
+  {
+   "id": "curry-paste-thai-green-as-sold",
+   "name": "Curry paste, Thai green"
+  },
+  {
+   "id": "curry-paste-thai-red-as-sold",
+   "name": "Curry paste, Thai red"
+  },
+  {
+   "id": "doenjang-as-sold",
+   "name": "Doenjang"
+  },
+  {
+   "id": "doubanjiang-as-sold",
+   "name": "Doubanjiang"
+  },
+  {
+   "id": "gochujang-as-sold",
+   "name": "Gochujang"
+  },
+  {
+   "id": "hot-sauce-vinegar-based-as-sold",
+   "name": "Hot sauce, vinegar-based"
+  },
+  {
+   "id": "jam-strawberry-as-sold",
+   "name": "Jam, strawberry"
+  },
+  {
+   "id": "mustard-whole-grain-as-sold",
+   "name": "Mustard, whole grain"
+  },
+  {
+   "id": "nutritional-yeast-fortified-as-sold",
+   "name": "Nutritional yeast, fortified"
+  },
+  {
+   "id": "nutritional-yeast-unfortified-as-sold",
+   "name": "Nutritional yeast, unfortified"
+  },
+  {
+   "id": "olive-kalamata-brined-drained",
+   "name": "Olive, Kalamata"
+  },
+  {
+   "id": "sambal-oelek-as-sold",
+   "name": "Sambal oelek"
+  },
+  {
+   "id": "soy-sauce-dark-chinese-style-as-sold",
+   "name": "Soy sauce, dark Chinese-style"
+  },
+  {
+   "id": "sweet-chili-sauce-as-sold",
+   "name": "Sweet chili sauce"
+  },
+  {
+   "id": "tahini-dressing-as-sold",
+   "name": "Tahini dressing"
+  },
+  {
+   "id": "tomato-paste-with-salt-as-sold",
+   "name": "Tomato paste, with salt"
+  },
+  {
+   "id": "vinegar-rice-unseasoned-liquid-as-sold",
+   "name": "Vinegar, rice, unseasoned"
+  },
+  {
+   "id": "vinegar-white-wine-liquid-as-sold",
+   "name": "Vinegar, white wine"
+  },
+  {
+   "id": "halloumi-as-sold",
+   "name": "Halloumi"
+  },
+  {
+   "id": "kefir-plain-whole-milk-as-sold",
+   "name": "Kefir, plain, whole milk"
+  },
+  {
+   "id": "labneh-plain-whole-milk-as-sold",
+   "name": "Labneh, plain, whole milk"
+  },
+  {
+   "id": "light-cream-20-percent-fat-as-sold",
+   "name": "Light cream, 20% fat"
+  },
+  {
+   "id": "manchego-as-sold",
+   "name": "Manchego"
+  },
+  {
+   "id": "mascarpone-as-sold",
+   "name": "Mascarpone"
+  },
+  {
+   "id": "milk-powder-whole-as-sold",
+   "name": "Milk powder, whole"
+  },
+  {
+   "id": "milk-lactose-free-2-percent-as-sold",
+   "name": "Milk, lactose-free, 2%"
+  },
+  {
+   "id": "milk-lactose-free-nonfat-as-sold",
+   "name": "Milk, lactose-free, nonfat"
+  },
+  {
+   "id": "milk-lactose-free-whole-as-sold",
+   "name": "Milk, lactose-free, whole"
+  },
+  {
+   "id": "paneer-as-sold",
+   "name": "Paneer"
+  },
+  {
+   "id": "pepper-jack-as-sold",
+   "name": "Pepper Jack"
+  },
+  {
+   "id": "skyr-plain-nonfat-as-sold",
+   "name": "Skyr, plain, nonfat"
+  },
+  {
+   "id": "chicken-egg-white-pasteurized-liquid",
+   "name": "Chicken egg white"
+  },
+  {
+   "id": "chicken-egg-whole-pasteurized-liquid",
+   "name": "Chicken egg, whole"
+  },
+  {
+   "id": "potato-starch-dry",
+   "name": "Potato starch"
+  },
+  {
+   "id": "tapioca-starch-dry",
+   "name": "Tapioca starch"
+  },
+  {
+   "id": "dragon-fruit-raw",
+   "name": "Dragon fruit"
+  },
+  {
+   "id": "elderberry-cooked-without-added-sugar",
+   "name": "Elderberry"
+  },
+  {
+   "id": "goldenberry-raw",
+   "name": "Goldenberry"
+  },
+  {
+   "id": "lychee-raw",
+   "name": "Lychee"
+  },
+  {
+   "id": "mangosteen-raw",
+   "name": "Mangosteen"
+  },
+  {
+   "id": "peach-canned-in-juice-drained",
+   "name": "Peach"
+  },
+  {
+   "id": "pear-canned-in-juice-drained",
+   "name": "Pear"
+  },
+  {
+   "id": "pomelo-raw",
+   "name": "Pomelo"
+  },
+  {
+   "id": "quince-cooked-without-added-sugar",
+   "name": "Quince"
+  },
+  {
+   "id": "rambutan-raw",
+   "name": "Rambutan"
+  },
+  {
+   "id": "redcurrant-raw",
+   "name": "Redcurrant"
+  },
+  {
+   "id": "rhubarb-cooked-without-added-sugar",
+   "name": "Rhubarb"
+  },
+  {
+   "id": "sour-cherry-dried-sweetened",
+   "name": "Sour cherry"
+  },
+  {
+   "id": "emmer-farro-cooked-in-water-without-added-salt",
+   "name": "Emmer farro"
+  },
+  {
+   "id": "freekeh-dry",
+   "name": "Freekeh"
+  },
+  {
+   "id": "oatmeal-rolled-oats-cooked-in-water-without-added-salt",
+   "name": "Oatmeal, rolled oats"
+  },
+  {
+   "id": "oatmeal-steel-cut-oats-cooked-in-water-without-added-salt",
+   "name": "Oatmeal, steel-cut oats"
+  },
+  {
+   "id": "polenta-cooked-in-water-without-added-salt",
+   "name": "Polenta"
+  },
+  {
+   "id": "rice-arborio-dry",
+   "name": "Rice, arborio"
+  },
+  {
+   "id": "almond-extract-as-sold",
+   "name": "Almond extract"
+  },
+  {
+   "id": "chili-flakes-dried",
+   "name": "Chili flakes"
+  },
+  {
+   "id": "chinese-five-spice-dry-ground-or-powdered",
+   "name": "Chinese five-spice"
+  },
+  {
+   "id": "curry-leaves-fresh",
+   "name": "Curry leaves"
+  },
+  {
+   "id": "garam-masala-dry-ground-or-powdered",
+   "name": "Garam masala"
+  },
+  {
+   "id": "gochugaru-dried",
+   "name": "Gochugaru"
+  },
+  {
+   "id": "italian-herb-seasoning-dry-ground-or-powdered",
+   "name": "Italian herb seasoning"
+  },
+  {
+   "id": "mint-dried",
+   "name": "Mint"
+  },
+  {
+   "id": "mint-fresh",
+   "name": "Mint"
+  },
+  {
+   "id": "mustard-brown-whole-dried-seed",
+   "name": "Mustard, brown"
+  },
+  {
+   "id": "mustard-yellow-whole-dried-seed",
+   "name": "Mustard, yellow"
+  },
+  {
+   "id": "oregano-fresh",
+   "name": "Oregano"
+  },
+  {
+   "id": "paprika-sweet-dry-ground-or-powdered",
+   "name": "Paprika, sweet"
+  },
+  {
+   "id": "sage-fresh",
+   "name": "Sage"
+  },
+  {
+   "id": "shiso-fresh",
+   "name": "Shiso"
+  },
+  {
+   "id": "star-anise-dry-ground-or-powdered",
+   "name": "Star anise"
+  },
+  {
+   "id": "sumac-dry-ground-or-powdered",
+   "name": "Sumac"
+  },
+  {
+   "id": "tarragon-fresh",
+   "name": "Tarragon"
+  },
+  {
+   "id": "vanilla-bean-dried",
+   "name": "Vanilla bean"
+  },
+  {
+   "id": "za-atar-dry-ground-or-powdered",
+   "name": "Za'atar"
+  },
+  {
+   "id": "cannellini-bean-boiled-drained-without-added-salt",
+   "name": "Cannellini bean"
+  },
+  {
+   "id": "kidney-bean-dry",
+   "name": "Kidney bean"
+  },
+  {
+   "id": "lentil-black-dry",
+   "name": "Lentil, black"
+  },
+  {
+   "id": "lupini-beans-brined-and-drained-as-sold",
+   "name": "Lupini beans, brined and drained"
+  },
+  {
+   "id": "mung-bean-dry",
+   "name": "Mung bean"
+  },
+  {
+   "id": "seitan-plain-as-sold",
+   "name": "Seitan, plain"
+  },
+  {
+   "id": "soybean-mature-dry",
+   "name": "Soybean, mature"
+  },
+  {
+   "id": "bacon-pan-fried-drained",
+   "name": "Bacon"
+  },
+  {
+   "id": "chorizo-mexican-style-pan-fried-drained",
+   "name": "Chorizo, Mexican-style"
+  },
+  {
+   "id": "chorizo-mexican-style-raw",
+   "name": "Chorizo, Mexican-style"
+  },
+  {
+   "id": "pancetta-as-sold",
+   "name": "Pancetta"
+  },
+  {
+   "id": "pepperoni-as-sold",
+   "name": "Pepperoni"
+  },
+  {
+   "id": "pork-belly-roasted-without-added-fat",
+   "name": "Pork belly"
+  },
+  {
+   "id": "pork-sausage-fresh-raw",
+   "name": "Pork sausage, fresh"
+  },
+  {
+   "id": "pork-sparerib-meat-boneless-raw",
+   "name": "Pork sparerib meat, boneless"
+  },
+  {
+   "id": "pork-sparerib-meat-boneless-roasted-without-added-fat",
+   "name": "Pork sparerib meat, boneless"
+  },
+  {
+   "id": "prosciutto-as-sold",
+   "name": "Prosciutto"
+  },
+  {
+   "id": "mushroom-porcini-dried",
+   "name": "Mushroom, porcini"
+  },
+  {
+   "id": "mushroom-portobello-raw",
+   "name": "Mushroom, portobello"
+  },
+  {
+   "id": "mushroom-wood-ear-dried",
+   "name": "Mushroom, wood ear"
+  },
+  {
+   "id": "truffle-black-raw",
+   "name": "Truffle, black"
+  },
+  {
+   "id": "truffle-white-raw",
+   "name": "Truffle, white"
+  },
+  {
+   "id": "peanut-butter-unsalted-no-added-sugar-as-sold",
+   "name": "Peanut butter, unsalted, no added sugar"
+  },
+  {
+   "id": "sesame-seed-hulled-raw-unsalted",
+   "name": "Sesame seed, hulled"
+  },
+  {
+   "id": "sesame-seed-unhulled-raw-unsalted",
+   "name": "Sesame seed, unhulled"
+  },
+  {
+   "id": "duck-fat-as-sold",
+   "name": "Duck fat"
+  },
+  {
+   "id": "peanut-oil-as-sold",
+   "name": "Peanut oil"
+  },
+  {
+   "id": "sesame-oil-toasted-as-sold",
+   "name": "Sesame oil, toasted"
+  },
+  {
+   "id": "goat-lean-cooked-without-added-fat",
+   "name": "Goat, lean"
+  },
+  {
+   "id": "goat-lean-raw",
+   "name": "Goat, lean"
+  },
+  {
+   "id": "rabbit-lean-cooked-without-added-fat",
+   "name": "Rabbit, lean"
+  },
+  {
+   "id": "rabbit-lean-raw",
+   "name": "Rabbit, lean"
+  },
+  {
+   "id": "venison-lean-cooked-without-added-fat",
+   "name": "Venison, lean"
+  },
+  {
+   "id": "cheese-ravioli-cooked-drained-without-added-salt",
+   "name": "Cheese ravioli"
+  },
+  {
+   "id": "mung-bean-glass-noodles-cooked-drained-without-added-salt",
+   "name": "Mung bean glass noodles"
+  },
+  {
+   "id": "pasta-rice-corn-blend-gluten-free-dry",
+   "name": "Pasta, rice-corn blend, gluten-free"
+  },
+  {
+   "id": "potato-gnocchi-cooked-drained-without-added-salt",
+   "name": "Potato gnocchi"
+  },
+  {
+   "id": "ramen-noodles-plain-without-seasoning-dry",
+   "name": "Ramen noodles, plain, without seasoning"
+  },
+  {
+   "id": "rice-paper-wrappers-as-sold",
+   "name": "Rice paper wrappers"
+  },
+  {
+   "id": "shirataki-noodles-ready-to-eat-drained",
+   "name": "Shirataki noodles"
+  },
+  {
+   "id": "udon-noodles-cooked-drained-without-added-salt",
+   "name": "Udon noodles"
+  },
+  {
+   "id": "duck-breast-meat-and-skin-raw",
+   "name": "Duck breast, meat and skin"
+  },
+  {
+   "id": "duck-leg-meat-and-skin-raw",
+   "name": "Duck leg, meat and skin"
+  },
+  {
+   "id": "ground-turkey-99-percent-lean-1-percent-fat-pan-browned-drained-raw-formulation-99-1",
+   "name": "Ground turkey, 99% lean / 1% fat"
+  },
+  {
+   "id": "ground-turkey-99-percent-lean-1-percent-fat-raw-raw-formulation-99-1",
+   "name": "Ground turkey, 99% lean / 1% fat"
+  },
+  {
+   "id": "quail-meat-and-skin-roasted-without-added-fat",
+   "name": "Quail, meat and skin"
+  },
+  {
+   "id": "turkey-breast-skinless-raw",
+   "name": "Turkey breast, skinless"
+  },
+  {
+   "id": "turkey-breast-skinless-roasted-without-added-fat",
+   "name": "Turkey breast, skinless"
+  },
+  {
+   "id": "turkey-thigh-skinless-raw",
+   "name": "Turkey thigh, skinless"
+  },
+  {
+   "id": "turkey-thigh-skinless-roasted-without-added-fat",
+   "name": "Turkey thigh, skinless"
+  },
+  {
+   "id": "clam-meat-cooked-moist-heat",
+   "name": "Clam meat"
+  },
+  {
+   "id": "clam-meat-raw",
+   "name": "Clam meat"
+  },
+  {
+   "id": "lobster-meat-cooked-moist-heat",
+   "name": "Lobster meat"
+  },
+  {
+   "id": "lobster-meat-raw",
+   "name": "Lobster meat"
+  },
+  {
+   "id": "mussel-meat-cooked-moist-heat",
+   "name": "Mussel meat"
+  },
+  {
+   "id": "mussel-meat-raw",
+   "name": "Mussel meat"
+  },
+  {
+   "id": "squid-cooked-moist-heat",
+   "name": "Squid"
+  },
+  {
+   "id": "dulse-dried",
+   "name": "Dulse"
+  },
+  {
+   "id": "kelp-noodles-ready-to-eat-drained",
+   "name": "Kelp noodles"
+  },
+  {
+   "id": "kombu-dried",
+   "name": "Kombu"
+  },
+  {
+   "id": "kombu-rehydrated-drained",
+   "name": "Kombu"
+  },
+  {
+   "id": "nori-dried",
+   "name": "Nori"
+  },
+  {
+   "id": "sea-lettuce-dried",
+   "name": "Sea lettuce"
+  },
+  {
+   "id": "wakame-dried",
+   "name": "Wakame"
+  },
+  {
+   "id": "chicken-bone-broth-ready-to-use",
+   "name": "Chicken bone broth"
+  },
+  {
+   "id": "dashi-granules-concentrated-dry",
+   "name": "Dashi granules"
+  },
+  {
+   "id": "vegetable-bouillon-concentrated-dry",
+   "name": "Vegetable bouillon"
+  },
+  {
+   "id": "vegetable-broth-no-added-salt-ready-to-use",
+   "name": "Vegetable broth, no added salt"
+  },
+  {
+   "id": "date-syrup-as-sold",
+   "name": "Date syrup"
+  },
+  {
+   "id": "dextrose-as-sold",
+   "name": "Dextrose"
+  },
+  {
+   "id": "glycerol-food-grade-as-sold",
+   "name": "Glycerol, food grade"
+  },
+  {
+   "id": "invert-sugar-syrup-as-sold",
+   "name": "Invert sugar syrup"
+  },
+  {
+   "id": "isomalt-as-sold",
+   "name": "Isomalt"
+  },
+  {
+   "id": "lactitol-as-sold",
+   "name": "Lactitol"
+  },
+  {
+   "id": "lactose-as-sold",
+   "name": "Lactose"
+  },
+  {
+   "id": "maltitol-as-sold",
+   "name": "Maltitol"
+  },
+  {
+   "id": "maltose-as-sold",
+   "name": "Maltose"
+  },
+  {
+   "id": "mannitol-as-sold",
+   "name": "Mannitol"
+  },
+  {
+   "id": "rice-syrup-as-sold",
+   "name": "Rice syrup"
+  },
+  {
+   "id": "sorbitol-as-sold",
+   "name": "Sorbitol"
+  },
+  {
+   "id": "sugar-coconut-as-sold",
+   "name": "Sugar, coconut"
+  },
+  {
+   "id": "sugar-confectioners-as-sold",
+   "name": "Sugar, confectioners"
+  },
+  {
+   "id": "sugar-demerara-as-sold",
+   "name": "Sugar, demerara"
+  },
+  {
+   "id": "sugar-light-muscovado-as-sold",
+   "name": "Sugar, light muscovado"
+  },
+  {
+   "id": "xylitol-as-sold",
+   "name": "Xylitol"
+  },
+  {
+   "id": "anaheim-pepper-raw",
+   "name": "Anaheim pepper"
+  },
+  {
+   "id": "artichoke-heart-canned-drained",
+   "name": "Artichoke heart"
+  },
+  {
+   "id": "artichoke-heart-oil-packed-drained",
+   "name": "Artichoke heart"
+  },
+  {
+   "id": "beetroot-pickled-drained",
+   "name": "Beetroot"
+  },
+  {
+   "id": "beetroot-raw",
+   "name": "Beetroot"
+  },
+  {
+   "id": "cassava-cooked-without-added-fat",
+   "name": "Cassava"
+  },
+  {
+   "id": "celeriac-raw",
+   "name": "Celeriac"
+  },
+  {
+   "id": "delicata-squash-raw",
+   "name": "Delicata squash"
+  },
+  {
+   "id": "escarole-raw",
+   "name": "Escarole"
+  },
+  {
+   "id": "habanero-pepper-raw",
+   "name": "Habanero pepper"
+  },
+  {
+   "id": "kabocha-squash-raw",
+   "name": "Kabocha squash"
+  },
+  {
+   "id": "romanesco-raw",
+   "name": "Romanesco"
+  },
+  {
+   "id": "shishito-pepper-raw",
+   "name": "Shishito pepper"
+  },
+  {
+   "id": "snow-pea-raw",
+   "name": "Snow pea"
+  },
+  {
+   "id": "sugar-snap-pea-raw",
+   "name": "Sugar snap pea"
+  },
+  {
+   "id": "sweet-potato-purple-flesh-raw",
+   "name": "Sweet potato, purple flesh"
+  },
+  {
+   "id": "turmeric-root-raw",
+   "name": "Turmeric root"
+  },
+  {
+   "id": "water-chestnut-canned-drained",
+   "name": "Water chestnut"
+  },
+  {
+   "id": "water-chestnut-raw",
+   "name": "Water chestnut"
+  }
+ ]
+}
