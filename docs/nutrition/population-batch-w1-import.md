@@ -52,12 +52,12 @@ These ids have no reviewed match entry, and the deterministic pass blocked every
 | aromatic-bitters-ready-to-drink | none | No bitters record exists in either pinned file. Cure: a supplemental source or product label. |
 | beer-india-pale-ale-ready-to-drink | SR 168746 (beer, regular, all), 168749 (beer, light), 171906 (beer, higher alcohol) | No IPA record; beer style is not distinguished by the generic records. Cure: an IPA-specific source. |
 | beer-stout-ready-to-drink | same beer records as above | No stout record. Cure: a stout-specific source. |
-| elderflower-liqueur-ready-to-drink | SR 173665, 175097, 175098 (coffee liqueurs) | Only coffee liqueurs exist; flavor and formulation differ. Cure: an elderflower liqueur source or label. |
+| elderflower-liqueur-ready-to-drink | SR 173665, 175097, 175098 (coffee liqueurs), 173168 (creme de menthe) | The only liqueur records are coffee liqueurs and creme de menthe; none is an elderflower liqueur. Cure: an elderflower liqueur source or label. |
 | maraschino-liqueur-ready-to-drink | SR 167766 (maraschino cherries), coffee liqueurs | No maraschino liqueur record. Cure: a source or label. |
 | orange-liqueur-ready-to-drink | SR 173168 (creme de menthe), coffee liqueurs | No orange liqueur record. Cure: a source or label. |
 | vermouth-dry-ready-to-drink | none | No vermouth record exists in either pinned file. Cure: a supplemental source. |
 | vermouth-sweet-ready-to-drink | none | No vermouth record exists in either pinned file. Cure: a supplemental source. |
-| wine-port-ready-to-drink | SR 173176 (wine, dessert, sweet), 175112 (wine, dessert, dry) | The dessert wine records do not document fortification or port identity, and their alcohol (15.3 g per 100 g) sits below the fortified range. Cure: a port-specific record or fortification evidence. |
+| wine-port-ready-to-drink | SR 173176 (wine, dessert, sweet), 175112 (wine, dessert, dry) | The dessert wine records do not document port identity or fortification (their alcohol, 15.3 g per 100 g, is consistent with a fortified strength, but strength alone does not establish that either record is a port). Cure: a port-specific record or fortification evidence. |
 | wine-sparkling-brut-ready-to-drink | none (sparkling waters only) | No sparkling wine record. Cure: a supplemental source. |
 | apple-cider-nonalcoholic-ready-to-drink | SR 173469 (cider vinegar), 174146 (branded hard cider) | Vinegar is a different product and the hard cider is alcoholic; no nonalcoholic cider record. Apple juice is a distinct catalog identity. Cure: a nonalcoholic cider record. |
 | beetroot-juice-ready-to-drink | beet vegetable records only | No beet juice record. Cure: a supplemental source. |
