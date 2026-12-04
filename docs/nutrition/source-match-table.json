@@ -6099,6 +6099,58 @@
       "reviewer": "pumpkin-fats-import",
       "reviewedAt": "2026-12-01",
       "checklistVersion": 1
+    },
+    {
+      "manifestId": "distilled-spirit-unflavored-40-percent-abv-ready-to-drink",
+      "adapter": "fdc_bulk",
+      "dataType": "SR Legacy",
+      "fdcId": "174815",
+      "release": "2018-04",
+      "description": "Alcoholic beverage, distilled, all (gin, rum, vodka, whiskey) 80 proof",
+      "stateEvidence": "Unflavored distilled spirit at 80 proof stated, and 80 proof is exactly 40% ABV; portions are 1 jigger (42 g) and 1 fl oz (27.8 g). The record is the all-spirits generic (gin, rum, vodka, whiskey), and its alcohol row is 33.4 g per 100 g, the ethanol content of a 40% ABV spirit. Protein, carbohydrate, and total fat rows are source zeros (uncoded), the source's own rows, so they count as present; the energy row is NC-coded. Boundary: the single-spirit 80 proof records (rum 174817, vodka 174818) are subsets of this all-spirits generic, and the 86 proof (171919), 90 proof (171920), 94 proof (173663), and 100 proof (173664) all-spirits records are different strengths; none may use these values for this id.",
+      "rationale": "Wave-1 review (Pumpkin, source identity): the pinned record is the exact generic for this manifest identity, verified attribute by attribute (product, form, state, and strength or class as applicable). Provenance: the id was UNRESOLVED in the Q-018 adjudication (issue #215), where the research bundle offered only 86 and 90 proof candidates at different strengths; wave 1 of the #63 unresolved pool (James's named-wave approval, 2026-12-03) searched the full pinned files directly, and Pumpkin reviewed the candidates under the documented-attributes rubric. Re-verified at import against the pinned SR Legacy 2018-04 file: the record exists, its dataType is SR Legacy, its description is verbatim, and energy, protein, carbohydrate, total fat, and sodium rows are present in the pinned record.",
+      "reviewer": "pumpkin-w1-import",
+      "reviewedAt": "2026-12-03",
+      "checklistVersion": 1
+    },
+    {
+      "manifestId": "distilled-spirit-unflavored-50-percent-abv-ready-to-drink",
+      "adapter": "fdc_bulk",
+      "dataType": "SR Legacy",
+      "fdcId": "173664",
+      "release": "2018-04",
+      "description": "Alcoholic beverage, distilled, all (gin, rum, vodka, whiskey) 100 proof",
+      "stateEvidence": "Unflavored distilled spirit at 100 proof stated, and 100 proof is exactly 50% ABV; portions are 1 jigger (42 g) and 1 fl oz (27.8 g). The record is the all-spirits generic (gin, rum, vodka, whiskey), and its alcohol row is 42.5 g per 100 g, the ethanol content of a 50% ABV spirit. Protein, carbohydrate, and total fat rows are source zeros (uncoded), the source's own rows, so they count as present; the energy row is NC-coded. Boundary: the 80 proof (174815), 86 proof (171919), 90 proof (171920), and 94 proof (173663) all-spirits records are different strengths; none may use these values for this id.",
+      "rationale": "Wave-1 review (Pumpkin, source identity): the pinned record is the exact generic for this manifest identity, verified attribute by attribute (product, form, state, and strength or class as applicable). Provenance: the id was UNRESOLVED in the Q-018 adjudication (issue #215), where the research bundle offered only 86 and 90 proof candidates at lower strengths; wave 1 of the #63 unresolved pool (James's named-wave approval, 2026-12-03) searched the full pinned files directly, and Pumpkin reviewed the candidates under the documented-attributes rubric. Re-verified at import against the pinned SR Legacy 2018-04 file: the record exists, its dataType is SR Legacy, its description is verbatim, and energy, protein, carbohydrate, total fat, and sodium rows are present in the pinned record.",
+      "reviewer": "pumpkin-w1-import",
+      "reviewedAt": "2026-12-03",
+      "checklistVersion": 1
+    },
+    {
+      "manifestId": "wine-red-dry-ready-to-drink",
+      "adapter": "fdc_bulk",
+      "dataType": "SR Legacy",
+      "fdcId": "173190",
+      "release": "2018-04",
+      "description": "Alcoholic beverage, wine, table, red",
+      "stateEvidence": "Generic red table wine stated; portions are 1 serving (147 g) and 1 fl oz (29.4 g). Table wine is the dry generic class in this dataset: this record's carbohydrate is 2.61 g per 100 g with alcohol 10.6 g per 100 g, while the dataset records its sweet counterparts separately as dessert and late-harvest wines. The total fat and sodium rows are A-coded (analytical) source values, and the fat row is an analytical zero. Boundary: the varietal records (such as Merlot 171925 and Cabernet Sauvignon 174833) are cultivar-specific wines, the all table wine record (173185) spans red and white, and the dessert wines (173176, 175112), rose (171908), light (169071), and cooking wine (169070) are different products; none may use these values for this id.",
+      "rationale": "Wave-1 review (Pumpkin, source identity): the pinned record is the exact generic for this manifest identity, verified attribute by attribute (product, form, state, and strength or class as applicable). Provenance: the id was UNRESOLVED in the Q-018 adjudication (issue #215), where the research bundle offered no wine candidate at all; wave 1 of the #63 unresolved pool (James's named-wave approval, 2026-12-03) searched the full pinned files directly, and Pumpkin reviewed the candidates under the documented-attributes rubric. Re-verified at import against the pinned SR Legacy 2018-04 file: the record exists, its dataType is SR Legacy, its description is verbatim, and energy, protein, carbohydrate, total fat, and sodium rows are present in the pinned record.",
+      "reviewer": "pumpkin-w1-import",
+      "reviewedAt": "2026-12-03",
+      "checklistVersion": 1
+    },
+    {
+      "manifestId": "wine-white-dry-ready-to-drink",
+      "adapter": "fdc_bulk",
+      "dataType": "SR Legacy",
+      "fdcId": "174837",
+      "release": "2018-04",
+      "description": "Alcoholic beverage, wine, table, white",
+      "stateEvidence": "Generic white table wine stated; portions are 1 serving (147 g) and 1 fl oz (29.4 g). Table wine is the dry generic class in this dataset: this record's carbohydrate is 2.6 g per 100 g with alcohol 10.3 g per 100 g, while the dataset records its sweet counterparts separately as late-harvest and dessert wines. The total fat and sodium rows are A-coded (analytical) source values, and the fat row is an analytical zero. Boundary: the varietal records (such as Chardonnay 174110) are cultivar-specific wines, the late-harvest records (173202, 174844) are sweet wines, the all table wine record (173185) spans red and white, and the dessert wine (173176) is a different product; none may use these values for this id.",
+      "rationale": "Wave-1 review (Pumpkin, source identity): the pinned record is the exact generic for this manifest identity, verified attribute by attribute (product, form, state, and strength or class as applicable). Provenance: the id was UNRESOLVED in the Q-018 adjudication (issue #215), where the research bundle offered no wine candidate at all; wave 1 of the #63 unresolved pool (James's named-wave approval, 2026-12-03) searched the full pinned files directly, and Pumpkin reviewed the candidates under the documented-attributes rubric. Re-verified at import against the pinned SR Legacy 2018-04 file: the record exists, its dataType is SR Legacy, its description is verbatim, and energy, protein, carbohydrate, total fat, and sodium rows are present in the pinned record.",
+      "reviewer": "pumpkin-w1-import",
+      "reviewedAt": "2026-12-03",
+      "checklistVersion": 1
     }
   ]
 }
