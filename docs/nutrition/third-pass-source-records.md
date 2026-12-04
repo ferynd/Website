@@ -1,6 +1,6 @@
 # Third-pass source records (#63)
 
-Why this file exists: the third-pass adjudication verdicts live in Google Drive files, and the SHA-256 values recorded for them in issue #215 no longer match the bytes Drive serves. The mismatch is a serialization difference, not a content change: the Drive download path injects a top-level `retrieved_at` field and may re-serialize the JSON, so a hash of the served bytes can never reproduce the hash of the file as originally uploaded. Wave 1 (PR #262) established that the served content is nonetheless the right content, by cross-validation (below). This record pins fresh hashes computed from the served bytes on 2026-12-04, in two forms, so later waves can verify what they download without depending on the stale #215 values.
+Why this file exists: the third-pass adjudication verdicts live in Google Drive files, and the SHA-256 values recorded for them in issue #215 no longer match the bytes Drive serves. The likely explanation is a serialization difference: the Drive download path injects a top-level `retrieved_at` field and may re-serialize the JSON, so a hash of the served bytes would not reproduce the hash of the file as originally uploaded. Serialization alone cannot be proven to account for the mismatch; what establishes that the served content is the right content is the structural cross-validation recorded below (wave 1, PR #262), which checks counts, set membership, and pair identity rather than bytes. This record pins fresh hashes computed from the served bytes on 2026-12-04, in two forms, so later waves can verify what they download without depending on the stale #215 values.
 
 ## The files
 
@@ -33,4 +33,4 @@ The served content was verified structurally, independent of hashes:
 
 ## The unresolved set
 
-The 184 UNRESOLVED target ids are committed alongside this record in [third-pass-unresolved-ids.json](third-pass-unresolved-ids.json), in manifest order. Together with the A-lane unresolved 30 (from the A1, A2, and A3 import reports) and the Q-018 unresolved 45 (from `docs/nutrition/adjudications/q018-gemini-200-verdicts.json`), they form the 259-item unresolved pool the #63 waves draw from, in manifest order, 25 at a time.
+The 184 UNRESOLVED target ids are committed alongside this record in [third-pass-unresolved-ids.json](third-pass-unresolved-ids.json), in manifest order. Together with the A-lane unresolved 30 (from the A1, A2, and A3 import reports) and the Q-018 unresolved 45 (from `docs/nutrition/adjudications/q018-gemini-200-verdicts.json`), they formed the starting unresolved pool of 259 items that the #63 waves draw from, in manifest order, 25 at a time. Wave 1 published 4 of them, so 255 remained unresolved when wave 2 began.
