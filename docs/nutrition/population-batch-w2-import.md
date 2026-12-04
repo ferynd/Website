@@ -18,12 +18,12 @@ None. No match-table entries were appended in this wave, and the published catal
 
 | Manifest id | Candidates in the pinned files | Why it stays unresolved, and the cure |
 | --- | --- | --- |
-| challah-as-sold | SR 172673 (Bread, egg), 172674 (toasted) | Bread, egg is the superclass of egg breads (it covers brioche-type loaves as well) and does not document challah. Cure: a challah-specific record. |
-| panko-breadcrumbs-as-sold | SR 174924 (Bread, white, commercially prepared, includes soft bread crumbs) | The only crumb mention is a loaf record; no panko or breadcrumb record exists. Panko's flaked crumb is a distinct product. Cure: a panko-specific record. |
+| challah-as-sold | SR 172673 (Bread, egg), 172674 (toasted) | Bread, egg is a broader egg-bread record and does not document challah. Cure: a challah-specific record. |
+| panko-breadcrumbs-as-sold | SR 174928 (Bread, crumbs, dry, grated, plain), 172806 (same, seasoned), 174924 (Bread, white, commercially prepared, includes soft bread crumbs) | Dry grated bread crumbs exist, plain and seasoned, but neither documents panko; panko's flaked crumb is a distinct product from grated crumbs. Cure: a panko-specific record. |
 | sourdough-bread-wheat-as-sold | SR 172675 (Bread, french or vienna, includes sourdough) | The record's head identity is french or vienna bread; sourdough is parenthetical and wheat is not documented. Cure: a wheat sourdough record. |
 | white-sandwich-bread-enriched-as-sold | SR 174924 (Bread, white, commercially prepared), FD 2758993 (Bread, white, commercial) | Neither record documents enrichment, a defining attribute of the manifest name (the same gap that held extra virgin olive oil and 100% pomegranate juice). Cure: a record documenting enriched white bread. |
 | cacao-nibs-as-sold | SR 170271 to 170273 (dark chocolate by cacao percentage) | No cacao nibs record exists; finished dark chocolate bars are a different product, and the only "nibs" record is a branded candy (TWIZZLERS NIBS). Cure: a cacao nibs record. |
-| chocolate-chips-semisweet-as-sold | SR 167976 (Candies, semisweet chocolate), 169581 (branded semisweet baking bits) | The A1 hold stands: the semisweet confection's composition and chip conversion are not independently validated for chips, and the baking-bits record is branded. Cure: independent chip composition or conversion evidence. |
+| chocolate-chips-semisweet-as-sold | SR 167976 (Candies, semisweet chocolate), 169581 (branded semisweet baking bits) | SR 167976 does carry chip cup-weight portions (see the A1 evidence matrix), so the conversion side is documented; the remaining A1 gap is whether its nutrient profile represents a generic chip formulation, and the baking-bits record is branded. Cure: evidence that the semisweet profile is a generic chip formulation. |
 | aioli-as-sold | none | No aioli or garlic mayonnaise record exists. Cure: an aioli source or label. |
 | apple-butter-unsweetened-as-sold | none | No apple butter record of any kind exists in the pinned files. Cure: an unsweetened apple butter record or label. |
 | chili-garlic-sauce-as-sold | SR 171595 (Sauce, tomato chili sauce, bottled, with salt) | Tomato chili sauce is a different product (tomato-based, no garlic identity). Cure: a chili-garlic sauce record or label. |
@@ -34,7 +34,7 @@ None. No match-table entries were appended in this wave, and the published catal
 | doubanjiang-as-sold | none | No doubanjiang or chili bean paste record exists. Cure: a doubanjiang label. |
 | gochujang-as-sold | none | No gochujang or hot pepper paste record exists. Cure: a gochujang label. |
 | hot-sauce-vinegar-based-as-sold | SR 174527 (Sauce, ready-to-serve, pepper or hot), 174528 (TABASCO) | The generic pepper sauce record does not document a vinegar base, and the vinegar-based archetype record is branded (TABASCO). Cure: a generic record documenting a vinegar-based pepper sauce. |
-| jam-strawberry-as-sold | SR 169641 (Jams and preserves), 170645 (apricot), 169058 (no sugar, any flavor) | The generic record pools all flavors; none documents strawberry with sugar. Cure: a strawberry jam record. |
+| jam-strawberry-as-sold | SR 169641 (Jams and preserves), 170645 (apricot), 169058 (no sugar, any flavor) | The generic record leaves the fruit unspecified; none of the three documents strawberry. Cure: a strawberry jam record. |
 | miso-red-as-sold | SR 172442 (Miso) | The single miso record documents no type (red, white, or other). Cure: a red miso record or label. |
 | miso-white-as-sold | SR 172442 (Miso) | Same gap as red miso. Cure: a white miso record or label. |
 | mustard-dijon-as-sold | SR 172234 (Mustard, prepared, yellow) | Yellow prepared mustard is a different style; no Dijon record exists. Cure: a Dijon mustard record or label. |
@@ -48,4 +48,4 @@ None. No match-table entries were appended in this wave, and the published catal
 
 - **run:** service layer on a fresh store, batch `rb-458328a48b93a4157273b122`, pass `rp-ce7c2722fa77bae89989ab13`, release unconfigured (no reviewed entries in this wave). Indexes: Foundation 414 of 424 records (the 10 known blocked records reported, not fatal), SR Legacy 7,793 of 7,793. All 25 ids were enqueued and all 25 blocked at matching with `match_not_found`, the fail-closed behavior: no reviewed entry, no proposal, nothing staged.
 - **approval and staging:** none; there were no proposals to approve. The frozen published base for the run was the 473-profile catalog at main `6c76bd3`.
-- **catalog effect:** none. Published catalog stays at 473 profiles, match table at 473 entries, count pins unchanged. Both write flags remain false. Remaining unresolved pool after wave 2: 230.
+- **catalog effect:** none. Published catalog stays at 473 profiles, match table at 473 entries, count pins unchanged. Both write flags remain false. Remaining unresolved pool after wave 2: 255 (A lane 30, Q-018 41, third pass 184), unchanged in size by this wave since nothing published; 209 pool items have never been attempted, and the next wave starts at pool item 51.
