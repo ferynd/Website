@@ -457,10 +457,20 @@ service cloud.firestore {
           && get(mealHead(userId, d.mealId)).data.headVersion == d.version - 1
         );
       }
+      function validRebuiltFrom(r) {
+        return r is map
+          && r.keys().hasAll(['mealId', 'version', 'contentHash'])
+          && r.keys().hasOnly(['mealId', 'version', 'contentHash'])
+          && r.mealId is string && r.mealId.matches('ml-[a-f0-9]{20}')
+          && (r.version == null || (r.version is int && r.version >= 1))
+          && r.contentHash is string && ingredientHash(r.contentHash);
+      }
+
       function validMealVersion(d) {
         let head = getAfter(mealHead(userId, d.mealId)).data;
         return isOwner(userId)
-          && d.keys().hasOnly(['kind','schemaVersion','snapshotVersion','ownerUid','mealId','title','meal','lines','graph','knownFacts','calculated','review','assumptions','fit','provenance','versions','contentHash','idempotencyKey','namespace','version','versionId','supersedes','createdAt'])
+          && d.keys().hasOnly(['kind','schemaVersion','snapshotVersion','ownerUid','mealId','title','meal','lines','graph','knownFacts','calculated','review','assumptions','fit','provenance','versions','contentHash','idempotencyKey','namespace','version','versionId','supersedes','createdAt','rebuiltFrom'])
+          && (!('rebuiltFrom' in d) || validRebuiltFrom(d.rebuiltFrom))
           && d.kind == 'nutrition.mealRecord' && d.schemaVersion == 1 && d.snapshotVersion == 1
           && d.ownerUid == userId && d.namespace == 'default-app-id'
           && d.mealId.matches('ml-[a-f0-9]{20}') && d.versionId == versionId

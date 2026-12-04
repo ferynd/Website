@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, setDoc, getDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, type Firestore } from 'firebase/firestore';
+import { doc, setDoc, getDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, Timestamp, type Firestore } from 'firebase/firestore';
 let env: RulesTestEnvironment;
 const uid = 'meal-owner', ml = 'ml-' + 'a'.repeat(20), hash1 = 'sha256:' + 'b'.repeat(64), hash2 = 'sha256:' + 'c'.repeat(64);
 const prefix = `artifacts/default-app-id/users/${uid}`;
@@ -51,6 +51,14 @@ describe('meal store boundary (source only)', () => {
         const snap = await getDoc(doc(db, path('mealRecords', ml)));
         expect(snap.data()?.headVersion).toBe(2);
     });
+    it('allows a rebuilt v2 record carrying a valid rebuiltFrom, and denies a malformed one', async () => {
+        const db = owner();
+        await assertSucceeds(saveV1(db));
+        await assertFails(saveV2(db, { rebuiltFrom: { mealId: ml, version: 1, contentHash: 'not-a-hash' } }));
+        await assertSucceeds(saveV2(db, { rebuiltFrom: { mealId: ml, version: 1, contentHash: hash1 } }));
+        const snap = await getDoc(doc(db, path('mealRecords', ml)));
+        expect(snap.data()?.headVersion).toBe(2);
+    });
     it('denies version update and delete, and head delete', async () => {
         const db = owner();
         await assertSucceeds(saveV1(db));
@@ -70,6 +78,8 @@ describe('meal store boundary (source only)', () => {
         }));
         // Advance to v2 but point the head at a different hash than the version carries.
         await assertFails(saveV2(db, {}, { headContentHash: 'sha256:' + '0'.repeat(64) }));
+        // An otherwise valid v2 save that rewrites the head creation time.
+        await assertFails(saveV2(db, {}, { createdAt: Timestamp.fromMillis(0) }));
     });
     it('denies standalone version or head creates and a mismatched supersedes', async () => {
         const db = owner();
@@ -85,7 +95,9 @@ describe('meal store boundary (source only)', () => {
         await assertFails(saveV1(db, { extra: 'no' }));
         await assertFails(saveV1(db, { ownerUid: 'someone-else' }));
         await assertFails(saveV1(db, { namespace: 'other-app' }));
-        await assertFails(saveV1(db, { contentHash: 'not-a-hash' }));
+        // Hash format isolated: version and head carry the same malformed hash,
+        // so only the format checks can deny this save.
+        await assertFails(saveV1(db, { contentHash: 'zz' }, { headContentHash: 'zz' }));
         await assertFails(saveV1(db, { versionId: ml + '~v9' }));
         await assertFails(saveV1(db, {}, { headVersion: 2, headVersionId: ml + '~v2' }));
     });
@@ -95,13 +107,15 @@ describe('meal store boundary (source only)', () => {
         await assertFails(setDoc(doc(db, path('mealRecordVersions', ml + '~v1')), { legacy: true }));
     });
     it('denies cross-user and unauthenticated access', async () => {
-        await assertSucceeds(saveV1(owner()));
+        // Ownership isolated: an otherwise valid v1 save against empty paths,
+        // attempted by another user and by an unauthenticated caller.
         const other = env.authenticatedContext('other-user').firestore() as unknown as Firestore;
-        await assertFails(getDoc(doc(other, path('mealRecords', ml))));
-        await assertFails(getDoc(doc(other, path('mealRecordVersions', ml + '~v1'))));
         await assertFails(saveV1(other));
         const anon = env.unauthenticatedContext().firestore() as unknown as Firestore;
+        await assertFails(saveV1(anon));
+        await assertSucceeds(saveV1(owner()));
+        await assertFails(getDoc(doc(other, path('mealRecords', ml))));
+        await assertFails(getDoc(doc(other, path('mealRecordVersions', ml + '~v1'))));
         await assertFails(getDoc(doc(anon, path('mealRecords', ml))));
-        await assertFails(setDoc(doc(anon, path('mealRecords', ml)), head(1, { createdAt: stamp() })));
     });
 });
