@@ -121,7 +121,8 @@ service cloud.firestore {
     match /artifacts/default-app-id/users/{userId}/{collectionName}/{subpath=**} {
       allow read: if isOwner(userId);
       allow write: if isOwner(userId) && !(collectionName in [
-        'ingredientIdentities', 'ingredientVariants', 'ingredientRevisions', 'ingredientConversions'
+        'ingredientIdentities', 'ingredientVariants', 'ingredientRevisions', 'ingredientConversions',
+        'mealRecords', 'mealRecordVersions'
       ]);
     }
 
@@ -134,6 +135,12 @@ service cloud.firestore {
     }
     function ingredientRevision(userId, revisionId) {
       return /databases/$(database)/documents/artifacts/default-app-id/users/$(userId)/ingredientRevisions/$(revisionId);
+    }
+    function mealHead(userId, mealId) {
+      return /databases/$(database)/documents/artifacts/default-app-id/users/$(userId)/mealRecords/$(mealId);
+    }
+    function mealVersion(userId, versionId) {
+      return /databases/$(database)/documents/artifacts/default-app-id/users/$(userId)/mealRecordVersions/$(versionId);
     }
     function ingredientText(value, max) {
       return value is string && value.size() > 0 && value.size() <= max;
@@ -406,6 +413,69 @@ service cloud.firestore {
           && d.createdAt == request.time;
       }
       allow create: if validConversion(request.resource.data);
+      allow update, delete: if false;
+    }
+    // #82 source only, pending a gated deploy. Meal versions are immutable once
+    // written; the head advances by exactly one version per save and stays tied
+    // to the version document written in the same transaction, mirroring the
+    // ingredient variant/revision pair. The client store never deletes a meal
+    // head or version, so deletes are denied; cleanup is a console operation,
+    // as with the ingredient collections.
+    match /artifacts/default-app-id/users/{userId}/mealRecords/{mealId} {
+      function validMealHead(d) {
+        return isOwner(userId) && d.schemaVersion == 1 && d.ownerUid == userId
+          && d.mealId == mealId && mealId.matches('ml-[a-f0-9]{20}')
+          && d.keys().hasOnly(['schemaVersion','ownerUid','mealId','title','headVersion','headVersionId','headContentHash','createdAt','updatedAt'])
+          && ingredientText(d.title, 200)
+          && d.headVersion is int && d.headVersion >= 1
+          && d.headVersionId == mealId + '~v' + string(d.headVersion)
+          && ingredientHash(d.headContentHash);
+      }
+      function validMealHeadLink(d) {
+        let version = getAfter(mealVersion(userId, d.headVersionId)).data;
+        return version.mealId == mealId && version.versionId == d.headVersionId
+          && version.version == d.headVersion && version.contentHash == d.headContentHash
+          && version.ownerUid == userId;
+      }
+      allow create: if validMealHead(request.resource.data) && validMealHeadLink(request.resource.data)
+        && request.resource.data.headVersion == 1
+        && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      allow update: if validMealHead(request.resource.data) && validMealHeadLink(request.resource.data)
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title','headVersion','headVersionId','headContentHash','updatedAt'])
+        && request.resource.data.headVersion == resource.data.headVersion + 1;
+      allow delete: if false;
+    }
+    match /artifacts/default-app-id/users/{userId}/mealRecordVersions/{versionId} {
+      function validMealSupersedes(d) {
+        let previousId = d.mealId + '~v' + string(d.version - 1);
+        return d.version == 1 ? d.supersedes == null : (
+          d.supersedes is map && d.supersedes.keys().hasOnly(['version','versionId','contentHash'])
+          && d.supersedes.version == d.version - 1 && d.supersedes.versionId == previousId
+          && d.supersedes.contentHash == get(mealVersion(userId, previousId)).data.contentHash
+          && get(mealHead(userId, d.mealId)).data.headVersion == d.version - 1
+        );
+      }
+      function validMealVersion(d) {
+        let head = getAfter(mealHead(userId, d.mealId)).data;
+        return isOwner(userId)
+          && d.keys().hasOnly(['kind','schemaVersion','snapshotVersion','ownerUid','mealId','title','meal','lines','graph','knownFacts','calculated','review','assumptions','fit','provenance','versions','contentHash','idempotencyKey','namespace','version','versionId','supersedes','createdAt'])
+          && d.kind == 'nutrition.mealRecord' && d.schemaVersion == 1 && d.snapshotVersion == 1
+          && d.ownerUid == userId && d.namespace == 'default-app-id'
+          && d.mealId.matches('ml-[a-f0-9]{20}') && d.versionId == versionId
+          && d.version is int && d.version >= 1 && versionId == d.mealId + '~v' + string(d.version)
+          && head.headVersionId == versionId && head.headVersion == d.version
+          && head.headContentHash == d.contentHash && head.mealId == d.mealId && head.ownerUid == userId
+          && ingredientHash(d.contentHash) && d.idempotencyKey is string && d.idempotencyKey.matches('[a-f0-9]{64}')
+          && ingredientText(d.title, 200)
+          && d.meal is map && d.lines is list && d.lines.size() >= 1 && d.lines.size() <= 200
+          && d.graph is map && d.graph.keys().hasOnly(['nestedMealIds']) && d.graph.nestedMealIds is list
+          && d.knownFacts is list && d.calculated is map && d.review is map && d.assumptions is map
+          && (d.fit == null || d.fit is map) && d.provenance is map && d.versions is map
+          && d.createdAt == request.time && validMealSupersedes(d);
+      }
+      allow create: if validMealVersion(request.resource.data);
       allow update, delete: if false;
     }
 
