@@ -12,6 +12,14 @@ import { activateTab } from './dashboard.js';
 
 const text = (node, value) => { if (node) node.textContent = value == null ? '' : String(value); };
 
+// Display-only formatting: round to at most two decimals so raw float artifacts
+// (3.5300000000000002) never reach the screen. Stored values are untouched.
+const fmtValue = value => typeof value === 'number' ? String(Math.round(value * 100) / 100) : String(value);
+
+// Plain-English labels for the review rows; the underlying codes stay in the data.
+const ORIGIN_LABELS = { assistant: 'matched' };
+const KIND_LABELS = { missing_fields: 'some fields missing' };
+
 function show(workspace, onConfirmCandidate = null) {
     const stage = document.getElementById('import-stage');
     const output = document.getElementById('import-output');
@@ -19,6 +27,8 @@ function show(workspace, onConfirmCandidate = null) {
     text(document.getElementById('import-capability'), caps
         ? `Import workspace on · fit ${caps.fit ? 'on' : 'off'} · save ${caps.save ? 'on' : 'off'} · photo/OCR off · offline match and copy`
         : 'Sign in to resume an import draft.');
+    // The export control commits the meal when save is on; label it for what it does.
+    text(document.getElementById('import-export'), caps?.save ? 'Save meal' : 'Copy export');
     text(stage, workspace ? `Stage: ${workspace.stage}${workspace.cancelled ? ' · cancelled' : ''}` : '');
     if (!output) return;
     output.replaceChildren();
@@ -26,8 +36,9 @@ function show(workspace, onConfirmCandidate = null) {
     for (const line of workspace.review?.rows || workspace.resolution?.items || workspace.origins || []) {
         const row = document.createElement('p');
         const name = line.name || line.lineId;
-        const origin = line.origin || '';
-        const kind = line.kind || line.sourceKind || '';
+        const origin = ORIGIN_LABELS[line.origin] || line.origin || '';
+        const rawKind = line.kind || line.sourceKind || '';
+        const kind = KIND_LABELS[rawKind] || rawKind;
         row.textContent = [name, origin, kind, line.basis || ''].filter(Boolean).join(' · ');
         output.append(row);
     }
@@ -35,7 +46,7 @@ function show(workspace, onConfirmCandidate = null) {
         const known = Object.entries(workspace.calculation.nutrients).filter(([, item]) => item?.value != null);
         const unknown = Object.values(workspace.calculation.nutrients).filter(item => item?.value == null).length;
         const totals = document.createElement('p');
-        totals.textContent = `Calculated: ${known.slice(0, 8).map(([key, item]) => `${key} ${item.value} (${item.status || 'unknown'})`).join('; ')}${unknown ? `; ${unknown} unknown` : ''}`;
+        totals.textContent = `Calculated: ${known.map(([key, item]) => `${key} ${fmtValue(item.value)} (${item.status || 'unknown'})`).join('; ')}${unknown ? `; ${unknown} unknown` : ''}`;
         output.append(totals);
     }
     for (const comparison of workspace.review?.comparisons || []) {
@@ -51,7 +62,7 @@ function show(workspace, onConfirmCandidate = null) {
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'btn btn-secondary btn-sm';
-            const label = `${candidate.canonicalName || candidate.variantId}${candidate.viaOverride ? ' (your override)' : ''}`;
+            const label = `${candidate.canonicalName || candidate.variantId}${line.state ? `, ${line.state}` : ''}${candidate.viaOverride ? ' (your override)' : ''}`;
             button.textContent = candidate.compatibility === 'conflict' ? `Confirm conflict: ${label}` : `Use ${label}`;
             button.addEventListener('click', () => onConfirmCandidate?.(line, candidate));
             output.append(button);

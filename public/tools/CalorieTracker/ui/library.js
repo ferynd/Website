@@ -20,7 +20,7 @@ async function sources() {
     } catch { /* The curated catalog can be absent offline. */ }
     try {
         const store = await getIngredientStore();
-        list.push({ scope: 'private', search: (query, page) => store.searchPrivate(query, page), close: () => store.close() });
+        list.push({ scope: 'private', search: (query, page) => store.searchPrivate(query, page), close: () => store.close(), store });
     } catch { /* Signed-out search still shows the curated page. */ }
     return list;
 }
@@ -39,7 +39,7 @@ export function wireLibrary(getUid) {
         text(document.getElementById('library-capability'), `Library on · private writes ${caps.privateWrites ? 'on' : 'off'} · affected meals off`);
         const kind = document.getElementById('library-filter')?.value || 'all';
         for (const item of filterLibraryGaps(items, kind)) {
-            row(node, `${item.canonicalName || item.name || item.lineId} · ${item.scope || 'review'} · ${item.variantId || ''}`);
+            row(node, `${item.canonicalName || item.name || item.lineId}${item.viaOverride ? ' (your override)' : ''} · ${item.scope || 'review'} · ${item.variantId || ''}`);
             if (item.missingFields) row(node, `Missing fields: ${item.missingFields.length}`);
             if (item.missingConversions) row(node, `Missing conversions: ${item.missingConversions.join(', ') || 'none'}`);
             if (item.revision) row(node, `Revision: ${item.revision}`);
@@ -76,6 +76,22 @@ export function wireLibrary(getUid) {
             const existing = merged.get(key);
             if (existing?.scope === 'private' && item.scope !== 'private') continue;
             merged.set(key, item);
+        }
+        // A curated item with a user override gets its own row next to the curated
+        // original; the override hangs off the curated identity, so the private
+        // search alone never surfaces it.
+        const store = list.find(source => source.store)?.store;
+        if (store?.resolveEffectiveProfile) {
+            for (const item of [...merged.values()]) {
+                if (item.scope !== 'curated' || !item.ref) continue;
+                try {
+                    const effective = await store.resolveEffectiveProfile(item.ref);
+                    const ref = effective?.ref;
+                    if (ref?.scope === 'private' && ref.variantId && ref.variantId !== item.variantId && !merged.has(ref.variantId)) {
+                        merged.set(ref.variantId, { canonicalName: item.canonicalName || item.name || ref.variantId, scope: 'private', variantId: ref.variantId, ref, viaOverride: true });
+                    }
+                } catch { /* An unreadable override leaves the curated row as it was. */ }
+            }
         }
         rows = [...merged.values()];
         if (!nextCursor) selected = null;
