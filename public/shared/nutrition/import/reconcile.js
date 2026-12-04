@@ -10,6 +10,7 @@ function row(lineId, name, outcome, extra) {
         lineId,
         name,
         outcome,
+        state: extra.state ?? null,
         ref: extra.ref ?? null,
         compatibility: extra.compatibility ?? null,
         needsResearch: outcome === 'missing',
@@ -19,7 +20,7 @@ function row(lineId, name, outcome, extra) {
 }
 
 function classify(lineId, name, dims, matched) {
-    if (matched.kind === 'exact') return row(lineId, name, 'exact', { ref: matched.ref, compatibility: 'exact' });
+    if (matched.kind === 'exact') return row(lineId, name, 'exact', { ref: matched.ref, compatibility: 'exact', state: dims?.state ?? null });
     const candidates = (matched.candidates ?? []).map(candidate => ({
         ref: candidate.ref ?? null,
         variantId: candidate.variantId ?? candidate.ref?.variantId ?? null,
@@ -31,14 +32,14 @@ function classify(lineId, name, dims, matched) {
     }));
     const named = value => nameOf(value) === nameOf(name);
     const pool = candidates.filter(candidate => candidate.score >= 1 || named(candidate.canonicalName) || (candidate.aliases ?? []).some(alias => named(alias.text ?? alias)));
-    if (!pool.length) return row(lineId, name, 'missing', { candidates: [] });
+    if (!pool.length) return row(lineId, name, 'missing', { candidates: [], state: dims?.state ?? null });
     const exacts = pool.filter(candidate => candidate.compatibility === 'exact');
     const underspecified = pool.filter(candidate => candidate.compatibility === 'underspecified');
     const conflicts = pool.filter(candidate => candidate.compatibility === 'conflict');
     let outcome = 'ambiguous';
     if (conflicts.length && !exacts.length && !underspecified.length) outcome = 'conflict';
     else if (underspecified.length === 1 && !exacts.length && !conflicts.length) outcome = 'underspecified';
-    return row(lineId, name, outcome, { compatibility: outcome === 'ambiguous' ? null : outcome, candidates: pool });
+    return row(lineId, name, outcome, { compatibility: outcome === 'ambiguous' ? null : outcome, candidates: pool, state: dims?.state ?? null });
 }
 
 /**
@@ -59,15 +60,15 @@ export async function reconcileImport(draft, ports = {}) {
         if (pinned && pinnedDims) {
             const compatibility = compareVariants(dims, pinnedDims);
             if (compatibility === 'exact') {
-                lines.push(row(stored.lineId, line.name, 'exact', { ref: pinned, compatibility }));
+                lines.push(row(stored.lineId, line.name, 'exact', { ref: pinned, compatibility, state: dims?.state ?? null }));
                 continue;
             }
             if (compatibility === 'conflict') {
-                lines.push(row(stored.lineId, line.name, 'conflict', { compatibility, candidates: [{ ref: pinned, variantId: pinned.variantId ?? null, canonicalName: line.name, compatibility, score: 1 }] }));
+                lines.push(row(stored.lineId, line.name, 'conflict', { compatibility, state: dims?.state ?? null, candidates: [{ ref: pinned, variantId: pinned.variantId ?? null, canonicalName: line.name, compatibility, score: 1 }] }));
                 continue;
             }
             if (compatibility === 'underspecified') {
-                lines.push(row(stored.lineId, line.name, 'underspecified', { compatibility, candidates: [{ ref: pinned, variantId: pinned.variantId ?? null, canonicalName: line.name, compatibility, score: 1 }] }));
+                lines.push(row(stored.lineId, line.name, 'underspecified', { compatibility, state: dims?.state ?? null, candidates: [{ ref: pinned, variantId: pinned.variantId ?? null, canonicalName: line.name, compatibility, score: 1 }] }));
                 continue;
             }
         }

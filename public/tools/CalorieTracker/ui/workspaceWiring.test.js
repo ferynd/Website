@@ -28,6 +28,7 @@ vi.mock('./dashboard.js', () => ({ activateTab: () => { } }));
 
 import { createIngredientStore } from '../../../shared/nutrition/ingredientStore.js';
 import { createMealStore } from '../../../shared/nutrition/mealStore.js';
+import { emptyStagedRecord } from '../../../shared/nutrition/nutrientRegistry.js';
 import { commitLibraryEdit, stageLibraryEdit } from '../../../shared/nutrition/library.js';
 import { buildRevisionDraft } from '../../../shared/nutrition/ingredientProfile.js';
 import { fakePort, fixture } from '../nutrition/ingredientFixtures.js';
@@ -195,7 +196,7 @@ describe('Import Workspace wiring', () => {
         expect(el('import-output').textContent).toContain('needs_confirmation');
         const confirm = buttonWithText(el('import-output'), 'Use Adzuki bean');
         expect(confirm, 'a candidate confirmation button is rendered').toBeTruthy();
-        expect(confirm.textContent).toBe('Use Adzuki bean');
+        expect(confirm.textContent).toBe('Use Adzuki bean, dry');
         await confirm.click();
         expect(buttonWithText(el('import-output'), 'Use Adzuki bean')).toBeNull();
         await el('import-review').click();
@@ -239,8 +240,9 @@ describe('Import Workspace wiring', () => {
         });
         await el('import-run').click();
         await el('import-match').click();
-        const confirm = buttonWithText(el('import-output'), 'Use Adzuki bean (your override)');
+        const confirm = buttonWithText(el('import-output'), 'Use Adzuki bean, dry (your override)');
         expect(confirm, 'the candidate is labeled as the user override').toBeTruthy();
+        expect(confirm.textContent).toBe('Use Adzuki bean, dry (your override)');
         await confirm.click();
         await el('import-review').click();
         expect(el('import-output').textContent).toContain('choline 55');
@@ -271,7 +273,7 @@ describe('Import Workspace wiring', () => {
         await el('import-match').click();
         const confirm = buttonWithText(el('import-output'), 'Use Adzuki bean');
         expect(confirm, 'the curated candidate is still offered').toBeTruthy();
-        expect(confirm.textContent).toBe('Use Adzuki bean');
+        expect(confirm.textContent).toBe('Use Adzuki bean, dry');
         await confirm.click();
         await el('import-review').click();
         expect(el('import-output').textContent).toContain('protein 12');
@@ -287,12 +289,86 @@ describe('Import Workspace wiring', () => {
         el('import-text').value = adzukiList('cooked');
         await el('import-run').click();
         await el('import-match').click();
-        const confirm = buttonWithText(el('import-output'), 'Confirm conflict: Adzuki bean (your override)');
+        const confirm = buttonWithText(el('import-output'), 'Confirm conflict: Adzuki bean, cooked (your override)');
         expect(confirm, 'the conflict button names the override').toBeTruthy();
+        expect(confirm.textContent).toBe('Confirm conflict: Adzuki bean, cooked (your override)');
+    });
+
+    it('shows every calculated nutrient on the review screen, formatted for people', async () => {
+        // Step 5 finding: the review summary printed only the first 8 nutrients, so
+        // choline and iron were saved but invisible, values rendered as raw floats,
+        // and the review lines showed raw codes. A rich curated profile plus the
+        // override's choline puts 10 known nutrients in the calculation.
+        const stagedRecord = emptyStagedRecord();
+        const values = { calories: 329, protein: 19.9, carbs: 63, fat: 0.53, fiber: 12.7, potassium: 1250, magnesium: 127, sodium: 5, iron: 4.98 };
+        const provenance = {};
+        for (const [field, value] of Object.entries(values)) {
+            stagedRecord.values[field] = value;
+            stagedRecord.quality[field] = { status: 'measured' };
+            provenance[field] = { sourceKey: 'catalog' };
+        }
+        const richDraft = await buildRevisionDraft({
+            identityId: 'adzuki-bean-dry', variantId: 'adzuki-bean-dry', stagedRecord,
+            basis: { kind: 'per_100g_edible', state: 'raw' }, fieldProvenance: provenance,
+            sources: { catalog: { type: 'curated_catalog', title: 'Synthetic curated release', version: 'cur-1' } },
+        });
+        const richRevision = { ...richDraft, revision: 1, revisionId: 'adzuki-bean-dry~r1' };
+        const richRef = { refVersion: 1, scope: 'curated', namespace: 'catalog:nutrition-curated', identityId: 'adzuki-bean-dry', variantId: 'adzuki-bean-dry', revision: 1, revisionId: 'adzuki-bean-dry~r1', contentHash: richDraft.contentHash };
+        const richRow = { canonicalName: 'Adzuki bean', category: 'legumes', kind: 'generic', aliases: [{ kind: 'name', text: 'Adzuki bean' }], variantId: 'adzuki-bean-dry', identityId: 'adzuki-bean-dry', dims: { state: 'dry' }, ref: richRef };
+        harness.curated = { revision: richRevision, ref: richRef };
+        harness.catalog = {
+            open: async () => ({}),
+            search: async query => ({ items: String(query || '').toLowerCase().includes('adzuki') ? [richRow] : [], cursor: null }),
+            getVariant: async id => id === 'adzuki-bean-dry' ? { headRevision: 1, headRevisionId: richRef.revisionId, headContentHash: richRef.contentHash } : null,
+            getRevision: async id => id === 'adzuki-bean-dry' ? structuredClone(richRevision) : null,
+            getConversions: async () => [],
+            stats: () => ({ profileCount: 1 }),
+        };
+        await createAdzukiOverride();
+        const { wireImportWorkspace } = await import('./importWorkspace.js');
+        wireImportWorkspace(() => 'owner');
+        await el('tab-btn-import').click();
+        el('import-kind').value = 'ingredient_list';
+        el('import-text').value = JSON.stringify({
+            kind: 'nutrition.ingredientList', schemaVersion: 1, registryVersion: 2,
+            meal: { title: 'Beta bowl', kind: 'single_portion', servings: { count: 1 } },
+            ingredients: [{ lineId: 'adzuki', name: 'Adzuki bean', quantity: { g: 300, basis: 'measured' }, variant: { state: 'dry' } }],
+        });
+        await el('import-run').click();
+        await el('import-match').click();
+        const confirm = buttonWithText(el('import-output'), 'Use Adzuki bean, dry (your override)');
+        expect(confirm, 'the override candidate is offered').toBeTruthy();
+        await confirm.click();
+        await el('import-review').click();
+        const out = el('import-output').textContent;
+        expect(out).toContain('choline 165');
+        expect(out).toContain('iron 14.94');
+        expect(out).toContain('fat 1.59');
+        expect(out).not.toMatch(/\d\.\d{5,}/);
+        expect(out).toContain('some fields missing');
+        expect(out).toContain('matched');
+        expect(out).not.toContain('missing_fields');
+        expect(out).not.toContain('assistant');
+        expect(el('import-export').textContent).toBe('Save meal');
     });
 });
 
 describe('Library wiring', () => {
+    it('shows the user override as its own library row next to the curated original', async () => {
+        // Step 5 finding: the Library search showed one curated row and no sign the
+        // user had an override, because the override hangs off the curated identity
+        // and the private search never surfaces it.
+        await createAdzukiOverride();
+        const { wireLibrary } = await import('./library.js');
+        wireLibrary(() => 'owner');
+        el('library-query').value = 'Adzuki bean';
+        await el('library-search').click();
+        const out = el('library-output').textContent;
+        expect(out).toContain('Adzuki bean · curated · adzuki-bean-dry');
+        expect(out).toMatch(/Adzuki bean \(your override\) · private · ov-[a-z0-9]+/);
+        expect(el('library-message').textContent).toBe('2 results');
+    });
+
     it('saves a brand-new researched profile to the private library', async () => {
         const { wireLibrary } = await import('./library.js');
         wireLibrary(() => 'owner');
