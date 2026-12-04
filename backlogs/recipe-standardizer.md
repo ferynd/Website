@@ -72,17 +72,6 @@ Core P0–P5 remains a manual ChatGPT paste-back workflow; no site AI API calls.
 - Keep the existing manual P2 path working throughout. Its successor is the #62 research packet: [research request v1](../docs/nutrition/assistant-contracts.md#research-request-v1) replaces the 24-key `nutritionIntake` prompt. Recipes convert to ingredient-list v1 (#67) for the #70 Import workspace. Any direct AI provider route is the optional, deferred CalorieTracker #71, off unless James enables it.
 - Recipe Standardizer consumes the same ingredient profiles, calculation/solver modules, research pipeline, and resolution components as the tracker (CalorieTracker #61, #62, #64-#67). Ingredient editing and research open the shared [Ingredient Library](calorie-tracker-completed.md#69--ingredient-library) views; do not add a recipe-side copy of these data models or workflows.
 
-### P8 — Persist ingredient checklist ticks (optional UX)
-
-- [p] **Persist Shopping/Grocery checklist ticks per recipe in one versioned localStorage object.** Depends: P5.
-  > pushed — checklist store + saved-recipe hydration/persistence; review-1 P3 follow-up: preserve saved-baseline ticks through draft edits and pending deletes, carry imported ticks on first save, and keep LRU ordering monotonic; review-3: remove ticks after closing a deleted recipe, sync ticks across tabs, and avoid identical-set writes; cross-tab sync via storage events (writes replace only the tab's own saved-ingredient keys); residual: keys for renamed/removed ingredients can linger in local storage (hidden from display, bounded by the 50-recipe cap); checks: npm test (2449), npx tsc --noEmit, npm run lint, npm run build pass; commit: a52652b; PR: #178
-  - Add `lib/checklistStore.ts`, key `recipe-standardizer:checklist`, value `{ version: 1, recipes: Record<recipeId, { keys: string[]; updatedAtMs: number }> }`.
-  - Pure `parseChecklistStore(raw: unknown)` returns an empty store for invalid values, drops non-string keys, and caps at `MAX_RECIPES = 50` by LRU on `updatedAtMs`.
-  - SSR-safe `readChecklist(recipeId)` and `saveChecklist(recipeId, keys)` guard `typeof window` and catch storage failures.
-  - Only saved recipes persist; unsaved imports keep ephemeral ticks until first save; deleting a recipe removes its local entry best-effort.
-  - Keys use the normalized shopping-list key; display ticks valid for the draft and prune persisted keys against the saved baseline.
-  - **Accept:** parser, LRU, storage round-trip/failure/removal, and stale-key helper tests pass; Shopping and Grocery modes share hydrated ticks; docs state local-only, per-device, not synced.
-
 ## Audit reconciliation
 
 PR #153 resolved F-094 (prompt/parser contract) and F-095 (workflow graph validation). Do not recreate those fixes. P5 addresses F-093 with bake review and persisted annotations, and F-096 client-side with revision transactions (rules-level enforcement remains an AR-16 residual). F-141's migration plan is documented in ARCHITECTURE; execution remains under AR-08. F-097/F-143 are confirmed closed by P1/P3: automatic/legacy links stay candidates until explicit gram-basis confirmation; target revision/fingerprint is revalidated on load, stale targets are excluded from calculations, and transactions re-verify source targets. Source-namespace provenance follows F-141 M1; actor provenance is inapplicable to single-owner recipes.

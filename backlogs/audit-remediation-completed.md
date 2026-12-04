@@ -12,7 +12,7 @@ Detailed rationale remains in the implementation PR and linked audit reports.
 
 ## Completed initiatives
 
-_None yet._
+- [x] **AR-06 Add staged, release-blocking CI** — Resolved: staged CI with blocking lint, unit-core, unit-calorie-tracker, api-contract, docs-manifest, rules-emulator, build-cloudflare, and browser-public jobs behind the ci-gate; deploy-smoke runs on dispatch/daily; browser-auth and concurrency moved to AR-18, Vitest consolidation to AR-19, observability to AR-20; findings: F-006, F-007, F-044–F-049, F-151; checks: lint, unit 1887, CalorieTracker 584, api 42, rules 104, contract/docs, actionlint, build and smoke, as recorded on the PR, and every later PR's green ci-gate (10 checks) is standing evidence the gate blocks merges; merged: `cfe0404` (PR #182, implementation commit `a1567c6`); residual risk: the deploy-smoke SHA check was pending F-152 at merge time.
 
 ## Findings closed by work merged after the audit baseline
 
