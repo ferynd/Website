@@ -56,14 +56,14 @@ Baseline: `main` `91e10ad` (#62 / PR #189), inspected 2026-11-08.
 
 1. Read-only census and backup (#60 Part B). The parent completed the count on 2026-11-09: 191 v1 foods, 0 v2 foods, 417 daily entries. The REST backup is not a migration copy. Writers stay off. Agents do not query production. #80 fixed the census script bugs (merged `7990d39`).
 2. Technical corrections and branch implementations with both write flags false, in this order: #72 (merged), #73 (merged), #74 lookup honesty (merged), #78 (merged), #75 (merged), #69 Part B (merged as a branch implementation, writes off), then #64 Part B (merged as a branch implementation, writes off) using emulator or fixture tests. #69 Part B and #64 Part B depended on #72, #73, and #74; all three are merged.
-3. Beta validation (#79) in an isolated Firebase test project. Not production. #68 depends on a recorded #79 result.
+3. Beta validation (#79) in an isolated Firebase test project. Not production. #68 depends on a recorded #79 result. Completed 2026-12-03 and archived; the recorded result is in [beta-validation.md](../docs/nutrition/beta-validation.md).
 4. Priority-1 dry-run pilot (#76) on pinned local fixtures, and the #77 aggregate counts from a foods-only extract kept outside the checkout. No names, ids, paths, or nutrient values are committed.
 5. Controlled enablement, one gate at a time, each with backup and rollback. FDC bulk pins (#62 Part B) and #63 catalog import with batch reports have James's 2026-11-10 standing approval; an FDC API key, rules, and writer flags stay unapproved. Do not flip `NUTRIENT_V2_WRITES_ENABLED` for the beta; legacy food and diary writes stay v1.
 6. #68 acceptance after those gates and a #63 gap report. #71 stays deferred.
 
 ## Active items
 
-Dependency order: #59, #61 Part A, #62, #64 Part A, #65, #66, #67, #70, #72, #73, #74, #75, #78, the #69 search/review slice, #69 Part B, #64 Part B, #76, #80, and #77 are archived. Selection skips a `[p]` item whose note says `blocked`. #69 Part B merged as `50c3076` (PR #205) as a branch implementation; its production save stays gated on #61 Part B and #79. #64 Part B merged as `91b1bf9` (PR #206) as a branch implementation; its production save stays gated on #61 Part B and #79. #80 merged as `7990d39` (PR #208). #77 merged as `9ac5aed` (PR #209). #75 merged as `7700351` (PR #204). #78 merged as `e93190e` (PR #203). #74 merged as `bd6d56f` (PR #202), so #69 Part B and #64 Part B no longer wait on #74 (#72, #73, and #74 are merged). #60 Part B's writer step, #61 Part B, #62 Part B, #63, production saves, #68, and #79 stay approval-gated or sequenced behind phase 2. #71 is deferred.
+Dependency order: #59, #61 Part A, #62, #64 Part A, #65, #66, #67, #70, #72, #73, #74, #75, #78, the #69 search/review slice, #69 Part B, #64 Part B, #76, #79, #80, and #77 are archived. Selection skips a `[p]` item whose note says `blocked`. #69 Part B merged as `50c3076` (PR #205) as a branch implementation; its production save stays gated on #61 Part B and #79. #64 Part B merged as `91b1bf9` (PR #206) as a branch implementation; its production save stays gated on #61 Part B and #79. #80 merged as `7990d39` (PR #208). #77 merged as `9ac5aed` (PR #209). #75 merged as `7700351` (PR #204). #78 merged as `e93190e` (PR #203). #74 merged as `bd6d56f` (PR #202), so #69 Part B and #64 Part B no longer wait on #74 (#72, #73, and #74 are merged). #60 Part B's writer step, #61 Part B, #62 Part B, #63, production saves, and #68 stay approval-gated or sequenced behind phase 2. #71 is deferred.
 
 ### #62 Part B: Pin live sources and publish staged curated data
 
@@ -122,15 +122,6 @@ Dependency order: #59, #61 Part A, #62, #64 Part A, #65, #66, #67, #70, #72, #73
   - **Migration/deploy:** **Requires James's explicit approval** to build or enable the route, provision a key, raise the $0 cap, or deploy any Storage rules it needs.
 
 
-### #79: Validate the beta in an isolated Firebase project
-
-- [p] **Exercise save behavior away from production.** Depends: #69 Part B and #64 Part B branch implementations, plus #72, #73, #74, and #78. #68 depends on this item.
-  > blocked — console setup for `jlb-calorietracker-beta` is recorded (2026-12-01). The live run still waits on a supervised session: L1 beta rules and the L2 throwaway build, plus the test user UID. G1 and G2 are resolved in this change: the Import Workspace save uses a Firestore meal store, and `workspaceCapabilities().save` is `INGREDIENT_STORE_WRITES_ENABLED && MEAL_STORE_WRITES_ENABLED` (both shipped false). `NUTRIENT_V2_WRITES_ENABLED` stays false, so a meal save does not write a v2 food or diary entry. Runbook: [beta-validation.md](../docs/nutrition/beta-validation.md). Checks recorded on the implementation commit; commit: c0623dd; PR: #255. Never point at production.
-  - **Surfaces:** a written isolated-project runbook and a recorded test log. No production Firestore project.
-  - **Accept:** import, match, research, fit, calculate, review, private-profile save, and meal save are exercised in a Firebase project that is not production. Failure is visible. Abandoning the beta leaves the test diary unchanged until an explicit diary add. Legacy food and diary shapes are not given v2 writes. The log records the project id, ruleset, flags, and cleanup. Production is not contacted.
-  - **Checks:** the runbook and the recorded log. Emulator evidence can prepare the runbook; it does not replace the isolated-project log.
-  - **Migration/deploy:** none to production. Creating or using the isolated project waits until phase 2 has merged and James confirms which Firebase project is the sandbox.
-
 ### #81: Gradual quality review and ingredient-backed rebuilding of legacy saved foods
 
 - [p] **Preserve historical saved foods and gradually rebuild active foods using versioned ingredient profiles and expanded nutrients.** Depends on relevant #63 curated ingredient coverage, #69 Ingredient Library, #70 Ingredient Import (Beta), #64 versioned meal snapshots, and #79 isolated-project validation before any write-enabled flow.
@@ -142,6 +133,14 @@ Dependency order: #59, #61 Part A, #62, #64 Part A, #65, #66, #67, #70, #72, #73
   - **Priority:** repair on next use, and proactively rebuild frequently reused meals only after beta testing proves the workflow. Leave one-off legacy foods as snapshots indefinitely if not reused. Provide a clear "rebuild with ingredients" route and user-reviewed before/after diff; do not silently replace a favorite, retarget existing saved links, or change historical intake. If a supersession link is added, it points from the legacy item to a new record while the original stays readable.
   - **Accept:** every legacy item can be classified or explicitly marked ambiguous; issues remain queued with useful reasons and evidence requests; new/rebuilt records contain correct basis, pinned ingredient revisions, full v2 registry fields with justified unknowns, nutrient provenance and a reproducible snapshot. Reuse existing matching profiles; prevent duplicates and avoid re-research for confirmed ingredients. Verify legacy/daily-history invariance and representative foods through synthetic tests and the isolated beta before enabling production saves.
   - **Migration/deploy:** no production work is authorized by this backlog entry. Any production private-data read, write, schema change, or backfill retains its separate approval gate and release procedure.
+
+### #82: Harden meal-record rules (gap G3)
+
+- [ ] **Add append-only validation for meal records in `firestore.rules`, proven by emulator tests.** Proposed by Grok Bot on 2026-12-03 at the #79 close-out; brief to follow from Grok Bot. Depends: #79 (archived).
+  > proposed — the beta runbook's gap G3: meal rules are currently generic, with no append-only validation of meal record shape. Scope is rules source plus emulator tests only. No deploy is authorized by this item: any beta or production rules deploy keeps its own approval gate.
+  - **Surfaces:** `firestore.rules` meal record clauses, `tests/rules/` emulator coverage.
+  - **Accept:** meal record creates validate the stored shape; updates that rewrite history are denied; emulator tests cover the allow and deny cases.
+  - **Migration/deploy:** none in the proposing PR. Deploys stay separately gated.
 
 ## Decisions and dependencies
 

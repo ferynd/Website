@@ -33,3 +33,8 @@ hub, per-user Firestore saves, and name-only nutrition links.
 
 - [x] **Complete rollout hardening before optional features.**
   > Resolved: F-096 client-side revision conflict handling, F-093 bake review and persisted annotation, saved-shape fixtures, concurrent-save and baked-equivalent tests, P4 export-card fix and view-model tests, F-141 migration plan, and rollout documentation; checks: npm test (2411 passed, 99 files), tsc, lint, build pass; merged: 6c53853 (commit 48de054, PR #175); residual risk: rules-level revision enforcement remains under AR-16; component tests for the P4 export modal fixes remain outstanding; signed-in verification and end-to-end export smoke remain open in P5-M1.
+
+### P8 — Persist ingredient checklist ticks (optional UX)
+
+- [x] **Persist Shopping/Grocery checklist ticks per recipe in one versioned localStorage object.**
+  > Resolved: `lib/checklistStore.ts` persists per-recipe Shopping/Grocery ticks in one versioned localStorage object (`recipe-standardizer:checklist`), with a pure defensive parser, an LRU cap of 50 recipes, SSR-safe read/save wrappers, saved-recipe hydration, draft-edit and pending-delete preservation of saved-baseline ticks, cross-tab sync via storage events, and best-effort removal when a recipe is deleted. Local-only and per-device; not synced. Checks: npm test (2449), `npx tsc --noEmit`, `npm run lint`, `npm run build` pass, as recorded on the PR. Merged: `4dd9b92` (PR #178, implementation commit `a52652b`). Residual risk: keys for renamed or removed ingredients can linger in local storage (hidden from display, bounded by the 50-recipe cap).
