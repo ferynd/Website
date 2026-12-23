@@ -1,5 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { scriptChunks } from '../lib/smoke.mjs';
+import { isRedirectStatus, sameOriginRedirectPath, scriptChunks } from '../lib/smoke.mjs';
+
+const production = new URL('https://jamesberto.com/');
+
+describe('same-origin smoke redirects', () => {
+  it('accepts the Workers static-asset canonicalization of catalogue index.html hrefs', () => {
+    expect(isRedirectStatus(307)).toBe(true);
+    expect(sameOriginRedirectPath(production, '/tools/CalorieTracker/')).toBe('/tools/CalorieTracker/');
+    expect(sameOriginRedirectPath(production, 'https://jamesberto.com/tools/social-security/')).toBe('/tools/social-security/');
+  });
+  it('rejects off-host, credentialed, and unparsable Location values', () => {
+    expect(sameOriginRedirectPath(production, 'https://evil.example/tools/CalorieTracker/')).toBeNull();
+    expect(sameOriginRedirectPath(production, '//evil.example/phish')).toBeNull();
+    expect(sameOriginRedirectPath(production, ['https://user:pass', 'jamesberto.com/tools/CalorieTracker/'].join('@'))).toBeNull();
+    expect(sameOriginRedirectPath(production, 'http://jamesberto.com/tools/CalorieTracker/')).toBeNull();
+    expect(sameOriginRedirectPath(production, '')).toBeNull();
+    expect(sameOriginRedirectPath(production, 'https://[')).toBeNull();
+    expect(isRedirectStatus(200)).toBe(false);
+    expect(isRedirectStatus(404)).toBe(false);
+  });
+});
 
 describe('source-map chunk discovery', () => {
   it('returns every referenced Next.js chunk, not only the first script tag', () => {

@@ -23,7 +23,7 @@ Pending stages are recorded in `contract.json` with owner, follow-up, and review
 
 `docs-manifest` also enforces workflow policy (SHA-pinned actions, no artifact upload, `persist-credentials: false`, no `write` permission in any quoting, and no `secrets` context access in `ci.yml` in any form) and validates documentation links, including `#fragment` targets against GitHub-style heading slugs or explicit `id`/`name` anchors in Markdown files.
 
-`browser-public` is HTTP-level only in AR-06 (catalogue routes, no-JS catalogue links, Japan 404, security headers, unauthenticated transcriber probes, and a 404 for the `.map` of every JS chunk referenced by any smoked page). Accessibility, keyboard, mobile, reduced-motion, and real browser-auth/concurrency harnesses are AR-18.
+`browser-public` is HTTP-level only in AR-06 (catalogue routes, no-JS catalogue links, Japan 404, security headers, unauthenticated transcriber probes, and a 404 for the `.map` of every JS chunk referenced by any smoked page). Catalogue `index.html` hrefs may 307 to the same-origin trailing-slash URL; the smoke follows that hop and then requires 200. Off-host redirects still fail. Accessibility, keyboard, mobile, reduced-motion, and real browser-auth/concurrency harnesses are AR-18.
 
 ## Required checks for James (branch protection)
 
@@ -83,7 +83,7 @@ Patterns include private keys, OpenAI/GitHub/Slack/Google key shapes, bearer JWT
 
 ## Deploy smoke
 
-Workflow: `.github/workflows/deploy-smoke.yml` (manual `workflow_dispatch` with `target=production|workers-dev`, plus a daily schedule). Read-only requests to allowlisted public hosts; no secrets; never calls paid AI/TMDB routes.
+Workflow: `.github/workflows/deploy-smoke.yml` (manual `workflow_dispatch` with `target=production|workers-dev`, plus a daily schedule). Read-only requests to allowlisted public hosts; no secrets; never calls paid AI/TMDB routes. Route probes follow same-origin canonical redirects (for example `/tools/CalorieTracker/index.html` → `/tools/CalorieTracker/`) and then require HTTP 200. Absence checks (`JapanTrip.html`, source maps, private `node_modules`) stay redirect-manual so a bounce cannot hide a live file.
 
 ```bash
 gh workflow run deploy-smoke.yml -f target=production

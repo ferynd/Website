@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { CATALOGUES, catalogueHrefs } from './lib/catalogue.mjs';
-import { scriptChunks } from './lib/smoke.mjs';
+import { isRedirectStatus, sameOriginRedirectPath, scriptChunks } from './lib/smoke.mjs';
 const args = process.argv.slice(2), options = {};
 for (let i = 0; i < args.length; i += 2) {
   if (!['--profile', '--base-url', '--target'].includes(args[i]) || !args[i + 1]) { console.error('Invalid smoke arguments'); process.exit(2); }
@@ -29,6 +29,21 @@ async function request(path, method = 'GET') {
   cache.set(key, result);
   return result;
 }
+const MAX_SAME_ORIGIN_HOPS = 5;
+async function requestFollowingSameOrigin(path) {
+  let current = path;
+  const seen = new Set();
+  for (let hop = 0; hop <= MAX_SAME_ORIGIN_HOPS; hop++) {
+    if (seen.has(current)) return { status: 0, headers: new Headers(), body: '' };
+    seen.add(current);
+    const response = await request(current);
+    if (!isRedirectStatus(response.status)) return response;
+    const next = sameOriginRedirectPath(base, response.headers.get('location'));
+    if (!next) return response;
+    current = next;
+  }
+  return { status: 0, headers: new Headers(), body: '' };
+}
 function check(ok, method, path, status, name) {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${method} ${path} ${status} ${name}`);
   if (!ok) failed = true;
@@ -36,7 +51,10 @@ function check(ok, method, path, status, name) {
 const catalogues = Object.fromEntries(CATALOGUES.map((path) => [path, catalogueHrefs(fs.readFileSync(`app${path}/page.tsx`, 'utf8'))]));
 const paths = [...new Set(['/', ...CATALOGUES, '/style-guide', ...Object.values(catalogues).flat(), '/shared-styles.css'])];
 for (const path of paths) {
-  const response = await request(path);
+  // Catalogue hrefs still use /index.html; Workers static assets canonicalize
+  // those to a trailing-slash 307 on the same host. Follow that hop, then
+  // require the landed page to be 200. Off-host redirects stay failures.
+  const response = await requestFollowingSameOrigin(path);
   check(response.status === 200 && !/EvalError|Code generation from strings/.test(response.body), 'GET', path, response.status, 'route');
 }
 for (const [path, hrefs] of Object.entries(catalogues)) {
@@ -48,8 +66,8 @@ for (const path of ['/trips/JapanTrip.html', ...(options.profile === 'deployed' 
   check(response.status === 404, 'GET', path, response.status, 'private-path-absent');
 }
 for (const path of ['/', '/tools/social-security/index.html']) {
-  const response = await request(path);
-  check(response.headers.get('x-content-type-options') === 'nosniff' && !!response.headers.get('referrer-policy'), 'GET', path, response.status, 'security-headers');
+  const response = await requestFollowingSameOrigin(path);
+  check(response.status === 200 && response.headers.get('x-content-type-options') === 'nosniff' && !!response.headers.get('referrer-policy'), 'GET', path, response.status, 'security-headers');
 }
 {
   const path = '/api/transcriber/status', response = await request(path);
@@ -64,7 +82,7 @@ for (const path of ['/', '/tools/social-security/index.html']) {
 {
   // Probe the map for every chunk referenced by any smoked page, not just the first one on /.
   const chunks = new Set();
-  for (const path of paths) for (const chunk of scriptChunks((await request(path)).body)) chunks.add(chunk);
+  for (const path of paths) for (const chunk of scriptChunks((await requestFollowingSameOrigin(path)).body)) chunks.add(chunk);
   if (!chunks.size) check(false, 'GET', '/', (await request('/')).status, 'source-map-chunk-discovery');
   for (const chunk of [...chunks].sort()) {
     const path = `${chunk}.map`, response = await request(path);
