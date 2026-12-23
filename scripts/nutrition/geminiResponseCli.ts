@@ -76,14 +76,14 @@ export async function geminiResponseCli(args: string[], { output = (v: unknown) 
         if (!flags[required])
             throw new Error(`--${required} required`);
     const dataDir = flags['data-dir'] || env.FDC_DATA_DIR;
-    const datasets: BundleDataset[] = pins.map(pin => {
+    const datasets: BundleDataset[] = pins.filter(pin => pin.id === 'foundation' || pin.id === 'sr-legacy').map(pin => {
         const file = flags[`${pin.id}-file`] || (dataDir ? path.join(dataDir, pin.fileName) : undefined);
         if (!file)
             throw new Error(`No file for dataset ${pin.id}: pass --${pin.id}-file or --data-dir (or set FDC_DATA_DIR)`);
         return { pin: { ...pin, id: pin.id as BundleDatasetId }, file };
     });
     const bundle = JSON.parse(await readFile(flags.bundle, 'utf8')) as GeminiBundle;
-    for (const pin of pins) {
+    for (const pin of pins.filter(pin => pin.id === 'foundation' || pin.id === 'sr-legacy')) {
         const v = (bundle.sourceVersions || []).find(s => s.dataset === pin.id);
         if (!v || v.release !== pin.release || v.file !== pin.fileName || v.sha256 !== pin.sha256)
             throw new Error(`Bundle source version for ${pin.id} does not match the pinned release`);

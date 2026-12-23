@@ -172,6 +172,30 @@ it('indexes a synthetic SRLegacyFoods-shaped release and keeps the pin, label, d
     pin.sha256 = await write({ _fixture: 'synthetic; not nutrition data', SRLegacyFood: foods });
     await expect(readPinnedBulk(file, pin)).rejects.toThrow('Invalid bulk food array');
 });
+it('indexes a synthetic SurveyFoods-shaped release and keeps the pin, label, duplicate, and parser checks', async () => {
+    const root = await dir(), file = path.join(root, 'fndds.json');
+    const survey = async (name: string) => ({ ...JSON.parse(await readFile(`scripts/fixtures/nutrition/fdc/${name}`, 'utf8')), dataType: 'Survey (FNDDS)' });
+    const foods = [await survey('legume-bulk.json'), await survey('oil-bulk.json')];
+    const write = async (body: unknown) => { await writeFile(file, JSON.stringify(body)); return 'sha256:' + createHash('sha256').update(await readFile(file)).digest('hex'); };
+    const pin = { id: 'fndds', release: 'fixture-fndds-v1', sha256: await write({ _fixture: 'synthetic; not nutrition data', SurveyFoods: foods }), fixtureOnly: true };
+    const cache = createMemorySourceCache();
+    expect(await indexBulk(file, pin, cache)).toMatchObject({ count: 2, total: 2, skippedRecords: 0 });
+    for (const food of foods)
+        expect((await cache.get(`fdc_bulk:${pin.release}:${food.fdcId}`))!.data.fdcId).toBe(food.fdcId);
+    const adapter = createFdcBulkAdapter({ cache, release: pin.release, matches: [] });
+    expect((await adapter.fetch(String(foods[1].fdcId))).dataType).toBe('Survey (FNDDS)');
+    await writeFile(file, JSON.stringify({ _fixture: 'synthetic; not nutrition data', SurveyFoods: foods, extra: 1 }));
+    await expect(readPinnedBulk(file, pin)).rejects.toThrow('checksum');
+    pin.sha256 = await write({ _fixture: 'synthetic; not nutrition data', SurveyFoods: [foods[0], foods[0]] });
+    await expect(readPinnedBulk(file, pin)).rejects.toThrow('Duplicate');
+    pin.sha256 = await write({ SurveyFoods: foods.map(food => { const unlabeled = { ...food }; delete unlabeled._fixture; return unlabeled; }) });
+    await expect(readPinnedBulk(file, pin)).rejects.toThrow('unlabeled');
+    const malformed = JSON.parse(await readFile('scripts/fixtures/nutrition/fdc/malformed-string-amount.json', 'utf8'));
+    pin.sha256 = await write({ _fixture: 'synthetic; not nutrition data', SurveyFoods: [malformed] });
+    await expect(readPinnedBulk(file, pin)).rejects.toThrow();
+    pin.sha256 = await write({ _fixture: 'synthetic; not nutrition data', SurveyFood: foods });
+    await expect(readPinnedBulk(file, pin)).rejects.toThrow('Invalid bulk food array');
+});
 it('indexes all valid Foundation rows, reports malformed rows, and rejects duplicate IDs', async () => {
     const root = await dir(), file = path.join(root, 'foundation.json');
     const load = async (name: string) => JSON.parse(await readFile(`scripts/fixtures/nutrition/fdc/${name}`, 'utf8'));
@@ -365,17 +389,19 @@ it('plans a mixed-release batch without claiming a single release (#63 V2 gap 7)
     expect(planReleaseFor(['no-entry'], matches, 'fx-sr-2018')).toBe('fx-sr-2018');
     expect(() => planReleaseFor(['fx-apple', 'fx-legume'], matches, 'fx-sr-2018')).toThrow('conflicts with reviewed match release(s) fx-foundation-2026');
 });
-it('pins the Foundation and SR Legacy bulk releases in the exact format readPinnedBytes demands', async () => {
+it('pins the Foundation, SR Legacy, and FNDDS bulk releases in the exact format readPinnedBytes demands', async () => {
     const pinFormat = /^sha256:[a-f0-9]{64}$/;
     const byId = Object.fromEntries(RESEARCH_CONFIG.datasets.map(d => [d.id, d]));
-    expect(Object.keys(byId).sort()).toEqual(['foundation', 'sr-legacy']);
+    expect(Object.keys(byId).sort()).toEqual(['fndds', 'foundation', 'sr-legacy']);
     expect(byId.foundation).toMatchObject({ dataType: 'Foundation', release: '2026-10-29', fixtureOnly: false, fileName: 'FoodData_Central_foundation_food_json_2026-10-29.json' });
     expect(byId['sr-legacy']).toMatchObject({ dataType: 'SR Legacy', release: '2018-04', fixtureOnly: false, fileName: 'FoodData_Central_sr_legacy_food_json_2018-04.json' });
+    expect(byId.fndds).toMatchObject({ dataType: 'Survey (FNDDS)', release: '2024-10-31', fixtureOnly: false, fileName: 'surveyDownload.json', downloadUrl: 'https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_survey_food_json_2024-10-31.zip' });
     for (const d of RESEARCH_CONFIG.datasets) {
         expect(d.sha256).toMatch(pinFormat);
         expect(d.archiveSha256).toMatch(pinFormat);
         expect(d.archiveSha256).not.toBe(d.sha256);
-        expect(d.downloadUrl).toBe(`https://fdc.nal.usda.gov/fdc-datasets/${d.fileName.replace(/\.json$/, '.zip')}`);
+        if (d.id !== 'fndds')
+            expect(d.downloadUrl).toBe(`https://fdc.nal.usda.gov/fdc-datasets/${d.fileName.replace(/\.json$/, '.zip')}`);
     }
     // A wrong file never passes the live pin, and no API key lives in configuration.
     const root = await dir(), file = path.join(root, 'not-the-release.json');

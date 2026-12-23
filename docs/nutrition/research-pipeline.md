@@ -80,20 +80,21 @@ packet prints the request and copyable block. Save the assistant's response as a
 
 Other commands are index (--dataset/--file), run (--source fdc-bulk, fdc-api, manual or label; manual/label also use --input), validate, stage (--out) and suggest (--manifest-id, optionally --dataset/--file and --max, default 20). suggest reads the pinned file through the per-record audit path, so the real Foundation release is searchable; it lists records the parser rejects as skippedFdcIds and ranks candidates by how many name and alias words appear in each description. The ranking is a review aid only: physical and formulation fit is the reviewer's decision, and suggest never edits the match table. --batch or --job limits an existing job selection. `run` and `validate` apply the selected jobs one after another, so `--write` can take the store lock for each job in a multi-job batch. `run --input` requires exactly one `--job`, so one manual or label record is not applied to every selected job. `import-packet` still takes `--input` for a response file and does not require `--job`. stage only writes with `--write` and outside public. `stage --write` refuses a non-empty `--out` directory, so a later batch cannot overwrite `manifest.json` and leave earlier shards unlisted. It stages approved jobs and skips the rest; a selection with no approved job is an error. Staging rejects multiple approved passes for the same variant; select one reviewed pass so each variant has one record and profileCount counts unique variants. Suggestion output never edits the reviewed match table. Coverage reports exclude private jobs. For one manifest id, every curated pass is aggregated: the id is approved if any pass is approved, and per-field status is merged across those passes. A later blocked pass does not hide an approved profile.
 
-Every command defaults to dry run. --write requires --store. The file store/source cache use atomic local writes, locks, checksums and CAS. Locks are never stolen automatically by age; after a crash, inspect the recorded PID and remove an abandoned lock explicitly before retrying. Paths resolving through symlinks into public are refused. A malformed cache or store is an error, never an empty successful import. The bulk reader requires a matching SHA-256 pin. A pin with fixtureOnly true accepts only explicitly labeled synthetic fixtures; the two pinned FDC releases below set fixtureOnly false and are accepted only when the file's checksum equals the pin.
+Every command defaults to dry run. --write requires --store. The file store/source cache use atomic local writes, locks, checksums and CAS. Locks are never stolen automatically by age; after a crash, inspect the recorded PID and remove an abandoned lock explicitly before retrying. Paths resolving through symlinks into public are refused. A malformed cache or store is an error, never an empty successful import. The bulk reader requires a matching SHA-256 pin. A pin with fixtureOnly true accepts only explicitly labeled synthetic fixtures; the three pinned FDC releases below set fixtureOnly false and are accepted only when the file's checksum equals the pin.
 
 There is no network without --live. fdc-api without --live exits nonzero. Its operator-only adapter reads process.env.FDC_API_KEY only after the live gate, sends it in X-Api-Key, and redacts transport/error details. Tests inject fetch and use synthetic keys; no live calls are part of verification. Bulk/manual/label/packet commands need no key. No FDC API key is configured or provisioned; provisioning one under [#62 Part B](../../backlogs/calorie-tracker.md#62-part-b-pin-live-sources-and-publish-staged-curated-data) still needs James's explicit say-so. Catalog import and staged publication proceed as #63 batches with batch reports under his 2026-11-10 standing approval.
 
 ### Pinned FDC bulk releases (#62 Part B)
 
-[researchConfig.ts](../../scripts/nutrition/researchConfig.ts) pins two FDC bulk JSON releases, downloaded and checksummed on 2026-11-10 from fdc.nal.usda.gov. Bulk downloads need no key. Each entry records the download URL, the archive checksum (`archiveSha256`), the extracted file name, and the extracted file's checksum (`sha256`). The reader verifies `sha256`, so that field is always the extracted JSON, never the zip.
+[researchConfig.ts](../../scripts/nutrition/researchConfig.ts) pins three FDC bulk JSON releases, downloaded from fdc.nal.usda.gov. Foundation and SR Legacy were pinned on 2026-11-10. FNDDS 2021-2023, published in FoodData Central on 2024-10-31, was pinned on 2026-12-23. Bulk downloads need no key. Each entry records the download URL, the archive checksum (`archiveSha256`), the extracted file name, and the extracted file's checksum (`sha256`). The reader verifies `sha256`, so that field is always the extracted JSON, never the zip. The FNDDS zip extracts to `surveyDownload.json`, so that pin records the extracted name rather than a name derived from the archive.
 
 | Dataset id | Data type | Release | Extracted file | Top-level key |
 | --- | --- | --- | --- | --- |
 | `foundation` | Foundation | 2026-10-29 (current, October 2026) | FoodData_Central_foundation_food_json_2026-10-29.json | FoundationFoods |
 | `sr-legacy` | SR Legacy | 2018-04 (final, April 2018; not updated) | FoodData_Central_sr_legacy_food_json_2018-04.json | SRLegacyFoods |
+| `fndds` | Survey (FNDDS) | 2024-10-31 (FNDDS 2021-2023) | surveyDownload.json | SurveyFoods |
 
-The reader accepts a top-level array or the FoundationFoods, SRLegacyFoods, BrandedFoods, or foods key. Foundation and SR Legacy are different data types, not independent confirmations of one observation (see the [source hierarchy](population-playbook.md#source-hierarchy)).
+The reader accepts a top-level array or the FoundationFoods, SRLegacyFoods, SurveyFoods, BrandedFoods, or foods key. Foundation, SR Legacy, and Survey (FNDDS) are different data types, not independent confirmations of one observation (see the [source hierarchy](population-playbook.md#source-hierarchy)). Gemini bundle and response CLIs stay on the Foundation and SR Legacy pins.
 
 The files are operator-local: keep them in a directory outside the checkout (for example `~/fdc-datasets`) and never commit them, zipped or extracted. To re-fetch and verify both layers:
 
@@ -101,22 +102,25 @@ The files are operator-local: keep them in a directory outside the checkout (for
 mkdir -p ~/fdc-datasets && cd ~/fdc-datasets
 curl -fLO https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_foundation_food_json_2026-10-29.zip
 curl -fLO https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_sr_legacy_food_json_2018-04.zip
+curl -fLO https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_survey_food_json_2024-10-31.zip
 sha256sum FoodData_Central_*.zip   # compare with archiveSha256 in researchConfig.ts
 unzip -o FoodData_Central_foundation_food_json_2026-10-29.zip
 unzip -o FoodData_Central_sr_legacy_food_json_2018-04.zip
-sha256sum FoodData_Central_*.json  # compare with sha256 in researchConfig.ts
+unzip -o FoodData_Central_survey_food_json_2024-10-31.zip
+sha256sum FoodData_Central_foundation_food_json_2026-10-29.json FoodData_Central_sr_legacy_food_json_2018-04.json surveyDownload.json  # compare with sha256 in researchConfig.ts
 ```
 
-If either checksum differs, stop. Do not edit a pin to match a new download; a new release is a new pin in its own reviewed change. With matching files, these dry-run commands verify and index each release in memory without writing anything:
+If any checksum differs, stop. Do not edit a pin to match a new download; a new release is a new pin in its own reviewed change. With matching files, these dry-run commands verify and index each release in memory without writing anything:
 
 ```sh
 npx --no-install vite-node scripts/nutrition/researchCli.ts -- index --dataset foundation --file ~/fdc-datasets/FoodData_Central_foundation_food_json_2026-10-29.json
 npx --no-install vite-node scripts/nutrition/researchCli.ts -- index --dataset sr-legacy --file ~/fdc-datasets/FoodData_Central_sr_legacy_food_json_2018-04.json
+npx --no-install vite-node scripts/nutrition/researchCli.ts -- index --dataset fndds --file ~/fdc-datasets/surveyDownload.json
 ```
 
 `index` reads through the per-record audit path (PR #213). It indexes every record that parses and none that fails, so the 10 Foundation records with non-numeric amounts are reported in `skippedFdcIds` and `failureCategories` (with `count`, `total`, and `skippedRecords`) without blocking the other 414. A duplicate fdcId stops the command, because choosing either copy would make a match non-reproducible. A wrong pin, checksum, or top-level shape also stops it. `review --verify-source` with `--file` indexes the same way and returns that report as `sourceIndex`, with the dataset and release (PR #214).
 
-One `run --source fdc-bulk` can mix Foundation and SR Legacy jobs. The service passes each job's match-entry release to the bulk adapter, which reads that release's index and stamps the record with it; `--dataset` is only the fallback for a job without a match release. A record that is not indexed under the job's release blocks the job (`source_permanent_error`); another release's copy is never used, and a bulk result stamped with a release other than the match entry's is refused (`source_malformed`). `plan` without `--dataset` records the batch's sorted match-entry releases (for example `2018-04+2026-10-29`) as the pass release, or `unconfigured` when no id has a reviewed entry. `plan --dataset` refuses a batch whose reviewed matches use another release.
+One `run --source fdc-bulk` can mix Foundation, SR Legacy, and FNDDS jobs. The service passes each job's match-entry release to the bulk adapter, which reads that release's index and stamps the record with it; `--dataset` is only the fallback for a job without a match release. A record that is not indexed under the job's release blocks the job (`source_permanent_error`); another release's copy is never used, and a bulk result stamped with a release other than the match entry's is refused (`source_malformed`). `plan` without `--dataset` records the batch's sorted match-entry releases (for example `2018-04+2024-10-31+2026-10-29`) as the pass release, or `unconfigured` when no id has a reviewed entry. `plan --dataset` refuses a batch whose reviewed matches use another release.
 
 [normalizationVerificationCli.ts](../../scripts/nutrition/normalizationVerificationCli.ts) (#63 V3) checks the normalization of the pinned records and prints aggregate counts only (`--foundation <file> --sr-legacy <file>`, `--sample <n>` per dataset, or `--all`). Results: [normalization-verification.md](normalization-verification.md).
 
