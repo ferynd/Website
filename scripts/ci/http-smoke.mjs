@@ -43,7 +43,7 @@ for (const [path, hrefs] of Object.entries(catalogues)) {
   const response = await request(path);
   for (const href of hrefs) check(response.body.includes(`href="${href}"`) || response.body.includes(`href='${href}'`), 'GET', path, response.status, `server-html-link:${href}`);
 }
-for (const path of ['/trips/JapanTrip.html', ...(options.profile === 'deployed' ? ['/tools/CalorieTracker/node_modules/vitest/package.json'] : [])]) {
+for (const path of ['/trips/JapanTrip.html', '/tools/cifi-research-estimator', ...(options.profile === 'deployed' ? ['/tools/CalorieTracker/node_modules/vitest/package.json'] : [])]) {
   const response = await request(path);
   check(response.status === 404, 'GET', path, response.status, 'private-path-absent');
 }

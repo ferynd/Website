@@ -8,6 +8,7 @@ export function hasBackLink(source) {
 export const KNOWN_ABSENT = new Set([
   'CURRENT_WORK.md',
   'public/trips/JapanTrip.html',
+  'app/tools/cifi-research-estimator/page.tsx',
 ]);
 
 const stripFences = (source) => source.replace(/^```[^\n]*\n[\s\S]*?^```/gm, '');
