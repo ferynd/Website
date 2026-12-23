@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { CATALOGUES, catalogueHrefs } from './lib/catalogue.mjs';
-import { isRedirectStatus, sameOriginRedirectPath, scriptChunks } from './lib/smoke.mjs';
+import { allowedProbeUrl, followSameOriginRedirects, scriptChunks } from './lib/smoke.mjs';
 const args = process.argv.slice(2), options = {};
 for (let i = 0; i < args.length; i += 2) {
   if (!['--profile', '--base-url', '--target'].includes(args[i]) || !args[i + 1]) { console.error('Invalid smoke arguments'); process.exit(2); }
@@ -17,32 +17,25 @@ try {
 } catch { console.error('Only local loopback URLs or the two deployed targets are allowed'); process.exit(2); }
 let failed = false;
 const cache = new Map();
-async function request(path, method = 'GET') {
-  const key = `${method} ${path}`;
+async function request(pathOrUrl, method = 'GET') {
+  const url = allowedProbeUrl(base, pathOrUrl);
+  if (!url) return { status: 0, headers: new Headers(), body: '' };
+  const key = `${method} ${url.href}`;
   if (cache.has(key)) return cache.get(key);
   // No redirects: a public endpoint cannot redirect a probe to another host.
   let result;
   try {
-    const response = await fetch(new URL(path, base), { method, redirect: 'manual', signal: AbortSignal.timeout(15000) });
+    const response = await fetch(url, { method, redirect: 'manual', signal: AbortSignal.timeout(15000) });
     result = { status: response.status, headers: response.headers, body: await response.text() };
   } catch { result = { status: 0, headers: new Headers(), body: '' }; }
   cache.set(key, result);
   return result;
 }
-const MAX_SAME_ORIGIN_HOPS = 5;
 async function requestFollowingSameOrigin(path) {
-  let current = path;
-  const seen = new Set();
-  for (let hop = 0; hop <= MAX_SAME_ORIGIN_HOPS; hop++) {
-    if (seen.has(current)) return { status: 0, headers: new Headers(), body: '' };
-    seen.add(current);
-    const response = await request(current);
-    if (!isRedirectStatus(response.status)) return response;
-    const next = sameOriginRedirectPath(base, response.headers.get('location'));
-    if (!next) return response;
-    current = next;
-  }
-  return { status: 0, headers: new Headers(), body: '' };
+  // Catalogue hrefs still use /index.html; Workers static assets canonicalize
+  // those to a trailing-slash 307 on the same host. Follow that hop, then
+  // require the landed page to be 200. Off-host redirects stay failures.
+  return followSameOriginRedirects({ allowedBase: base, start: path, request });
 }
 function check(ok, method, path, status, name) {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${method} ${path} ${status} ${name}`);
@@ -51,9 +44,6 @@ function check(ok, method, path, status, name) {
 const catalogues = Object.fromEntries(CATALOGUES.map((path) => [path, catalogueHrefs(fs.readFileSync(`app${path}/page.tsx`, 'utf8'))]));
 const paths = [...new Set(['/', ...CATALOGUES, '/style-guide', ...Object.values(catalogues).flat(), '/shared-styles.css'])];
 for (const path of paths) {
-  // Catalogue hrefs still use /index.html; Workers static assets canonicalize
-  // those to a trailing-slash 307 on the same host. Follow that hop, then
-  // require the landed page to be 200. Off-host redirects stay failures.
   const response = await requestFollowingSameOrigin(path);
   check(response.status === 200 && !/EvalError|Code generation from strings/.test(response.body), 'GET', path, response.status, 'route');
 }
