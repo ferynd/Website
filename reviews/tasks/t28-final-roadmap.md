@@ -82,7 +82,7 @@ A backlog item is not complete when code is merely pushed. It becomes complete o
 
 - AR-13 Trip Planner timezone/recurrence/state;
 - AR-14 Nutrition date/identity/history/concurrency;
-- AR-15 CIFI projection correctness;
+- AR-15 CIFI projection correctness (retired: the unused CIFI estimator is removed from the website);
 - AR-16 remaining Recipe integration/correctness findings coordinated with P1–P5.
 
 ### Wave 5 — accessibility/resilience/docs

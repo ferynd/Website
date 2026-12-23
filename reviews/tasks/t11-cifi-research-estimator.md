@@ -3,6 +3,8 @@
 Completed: 2026-07-10  
 Reviewed `main`: `548d952daf9bb6bd4035d66bf8fcca234f8651f1`
 
+> Retired: James confirmed the CIFI Research Estimator is unused. The tool is removed from the website, and AR-15 is closed as obsolete. This report remains as historical audit evidence.
+
 ## Scope
 
 Reviewed the complete single-page tool, including:

@@ -23,7 +23,7 @@ Pending stages are recorded in `contract.json` with owner, follow-up, and review
 
 `docs-manifest` also enforces workflow policy (SHA-pinned actions, no artifact upload, `persist-credentials: false`, no `write` permission in any quoting, and no `secrets` context access in `ci.yml` in any form) and validates documentation links, including `#fragment` targets against GitHub-style heading slugs or explicit `id`/`name` anchors in Markdown files.
 
-`browser-public` is HTTP-level only in AR-06 (catalogue routes, no-JS catalogue links, Japan 404, security headers, unauthenticated transcriber probes, and a 404 for the `.map` of every JS chunk referenced by any smoked page). Accessibility, keyboard, mobile, reduced-motion, and real browser-auth/concurrency harnesses are AR-18.
+`browser-public` is HTTP-level only in AR-06 (catalogue routes, no-JS catalogue links, Japan 404, removed CIFI estimator 404, security headers, unauthenticated transcriber probes, and a 404 for the `.map` of every JS chunk referenced by any smoked page). Accessibility, keyboard, mobile, reduced-motion, and real browser-auth/concurrency harnesses are AR-18.
 
 ## Required checks for James (branch protection)
 

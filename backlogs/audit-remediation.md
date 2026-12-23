@@ -118,9 +118,10 @@ For “continue implementing fixes,” “continue audit remediation,” or “c
   - **Depends:** AR-06; AR-08 where identity migration applies.
   - **Accept:** multi-tab/date-boundary/upgrade/rename tests show no silent loss or cross-date write; exports are spreadsheet-safe.
 
-- [ ] **AR-15 Correct CIFI projection anchoring and declining-curve solving.** Findings F-050, F-052 and supporting estimator findings.
+- [p] **AR-15 Correct CIFI projection anchoring and declining-curve solving.** Findings F-050, F-052 and supporting estimator findings.
   - **Depends:** none.
   - **Accept:** current observed rate anchors projections; declining/log/zero/negative/outlier fixtures behave mathematically and surface uncertainty.
+  > pushed — James confirmed the CIFI Research Estimator is unused. This change removes the tool from the website and retires the projection work as obsolete; checks: lint, unit 2215, CalorieTracker 1233, api 43, rules 229, contract/docs, build, cf:build, local smoke including CIFI 404; commit: `2a70d84`; PR: #267. Archive after merge.
 
 - [ ] **AR-16 Close remaining Recipe integration/correctness findings during the feature rollout.** Findings F-093, F-096, F-097, F-141, F-143. Coordinate with `backlogs/recipe-standardizer.md`; do not create competing PRs.
   - **Depends:** selected Recipe phases and AR-08 namespace plan.
