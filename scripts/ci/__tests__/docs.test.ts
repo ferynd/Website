@@ -27,7 +27,7 @@ describe('documentation checks', () => {
     expect(docLinkErrors('docs/ci.md', source, () => false)).toHaveLength(2);
   });
   it('ignores external URLs, fenced examples and known historical absences', () => {
-    const source = '[External](https://example.com) [Removed](/public/trips/JapanTrip.html) `CURRENT_WORK.md`\n```md\n[Example](missing.md)\n```';
+    const source = '[External](https://example.com) [Removed](/public/trips/JapanTrip.html) `CURRENT_WORK.md` `app/tools/cifi-research-estimator/page.tsx`\n```md\n[Example](missing.md)\n```';
     expect(docLinkErrors('README.md', source, () => false)).toEqual([]);
   });
   it('still validates archive links while allowing historical code paths', () => {
