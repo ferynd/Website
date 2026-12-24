@@ -76,6 +76,56 @@ describe('static safety validators', () => {
       'public/tools/example/index.html',
       'node.innerHTML = rows.map((value) => `\n  <p>${value ?? \'—\'}</p>\n`).join(\'\');\nlater.name;',
     )).toEqual([]);
+    expect(staticSinkErrors(
+      'public/tools/example/index.html',
+      'node.innerHTML = `<p>${escapeHtml(user.name)}</p><p>${user.email}</p>`;',
+    )).toEqual([
+      'static-sink: public/tools/example/index.html:1 interpolates untrusted data into an HTML sink',
+    ]);
+    expect(staticSinkErrors(
+      'public/tools/example/index.html',
+      'node.innerHTML = `<p>${escapeHtml(user.name)}</p><p>${escapeHtml(user.email)}</p>`;',
+    )).toEqual([]);
+    expect(staticSinkErrors(
+      'public/tools/example/index.html',
+      '<p>Owner\'s tool</p><script>node.innerHTML = `<p>${user.name}</p>`;</script>',
+    )).toEqual([
+      'static-sink: public/tools/example/index.html:1 interpolates untrusted data into an HTML sink',
+    ]);
+    expect(staticSinkErrors(
+      'public/tools/example/index.html',
+      '<p>Owner\'s tool</p><script>node.innerHTML = `<p>${escapeHtml(user.name)}</p>`;</script>',
+    )).toEqual([]);
+    expect(staticSinkErrors(
+      'public/tools/example/index.html',
+      '<!-- Owner\'s note -->\n<script>\nnode.innerHTML = user.email;\n</script>',
+    )).toEqual([
+      'static-sink: public/tools/example/index.html:3 interpolates untrusted data into an HTML sink',
+    ]);
+    expect(staticSinkErrors(
+      'public/tools/example/app.js',
+      'const broken = \'oops\nnode.innerHTML = user.name;',
+    )).toEqual([
+      'static-sink: public/tools/example/app.js:2 interpolates untrusted data into an HTML sink',
+    ]);
+    expect(staticSinkErrors(
+      'public/tools/example/index.html',
+      'node.innerHTML = `<p>${user.name}</p>`; // escapeHtml(user.name)',
+    )).toEqual([
+      'static-sink: public/tools/example/index.html:1 interpolates untrusted data into an HTML sink',
+    ]);
+    expect(staticSinkErrors(
+      'public/tools/example/index.html',
+      'node.innerHTML = escapeHtml(user.name) + user.email;',
+    )).toEqual([
+      'static-sink: public/tools/example/index.html:1 interpolates untrusted data into an HTML sink',
+    ]);
+    expect(staticSinkErrors(
+      'public/tools/example/app.js',
+      'const re = /\'/;\nnode.innerHTML = `<p>${user.name}</p>`;',
+    )).toEqual([
+      'static-sink: public/tools/example/app.js:2 interpolates untrusted data into an HTML sink',
+    ]);
     expect(staticSinkErrors('public/tools/example/index.html', 'eval(payload); document.write(html);')).toEqual([
       'static-sink: public/tools/example/index.html uses eval',
       'static-sink: public/tools/example/index.html uses document.write',
