@@ -6,7 +6,7 @@ Matching used the documented-attributes rubric James adopted in issue #215 on 20
 
 Public $0 bulk download only. No FDC API, no API key, no Drive, no paid service, no production write, and no write-flag flip. The 233 adjudication-held items and the 123 non-USDA-first items were not imported. Both write flags stay false.
 
-Related: [recovery import](population-batch-recovery-import.md) · [wave 2 import](population-batch-w2-import.md) · [research pipeline](research-pipeline.md) · [A1 evidence matrix](a1-evidence-matrix.md)
+Related: [recovery import](population-batch-recovery-import.md) · [wave 2 import](population-batch-w2-import.md) · [research pipeline](research-pipeline.md) · [A1 evidence matrix](a1-evidence-matrix.md) · [rubric-refinement audit](rubric-refinement-policy-audit.md)
 
 ## Pins and parse
 

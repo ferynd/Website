@@ -289,10 +289,12 @@ describe('shipped catalog (#63 V4)', () => {
         // 8 Q-018 priority-1 staples and 20 never-attempted third-pass ids) plus 6 FNDDS
         // 2021-2023 profiles (#63 FNDDS dry-run: challah, brioche, 100% pomegranate juice,
         // paneer, pepperoni, and rice paper wrappers) plus 38 held-233 profiles (#63 held
-        // audit: Q-018 and third-pass holds rechecked against Foundation, SR Legacy, and FNDDS).
-        expect(s.profileCount).toBe(545);
-        expect(s.variantIds).toHaveLength(545);
-        expect(await verifyAppendOnly(shipped, shipped)).toEqual({ added: [], preserved: 545, defects: [] });
+        // audit: Q-018 and third-pass holds rechecked against Foundation, SR Legacy, and FNDDS)
+        // plus 49 rubric-refinement profiles (#63: 13 held-233 proposals, 1 FNDDS proposal,
+        // and 35 salt/drain/fat policy holds accepted from USDA methodology plus parsed nutrients).
+        expect(s.profileCount).toBe(594);
+        expect(s.variantIds).toHaveLength(594);
+        expect(await verifyAppendOnly(shipped, shipped)).toEqual({ added: [], preserved: 594, defects: [] });
         sameBytes(await combineCatalogs(shipped, await buildCatalogShards([])), shipped);
         // Explicit timeout (#63 H12): reading and verifying the full shipped catalog (441 profiles)
         // took 3.9 s serially but 5.8 s under default file parallelism, past vitest's 5 s default.
@@ -312,7 +314,7 @@ describe('catalogIntegrityCli (#63 V4)', () => {
     it('verifies the shipped catalog by default and prints counts only', async () => {
         let out = '';
         const summary = await main(['node', 'cli'], { write: t => { out += t; } });
-        expect(summary).toMatchObject({ profileCount: 545, defects: [] });
+        expect(summary).toMatchObject({ profileCount: 594, defects: [] });
         expect(JSON.parse(out)).not.toHaveProperty('variantIds');
     });
     it('checks --previous/--next and --combine without writing, and fails on defects', async () => {
