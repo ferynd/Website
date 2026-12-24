@@ -57,6 +57,7 @@ Use the smallest scope that provides meaningful confidence, then run every comma
 - React page/component changes: `npm run lint` and `npm run build`.
 - Shared config/dependencies/routing: `npm run lint`, `npm run build`, and `npm test`.
 - Auth/rules/data-model changes: relevant tests plus `npm run test:rules` (Firestore/Storage emulator coverage under `tests/rules/`, requires Java; see AR-02 in `backlogs/audit-remediation.md`); clearly identify any manual deployment validation.
+- Browser/auth/concurrency harness changes: `npm run test:browser-public`, and for emulator suites `NEXT_PUBLIC_FIREBASE_EMULATORS=1 npm run build` plus `npm run test:browser-auth` / `npm run test:concurrency` (Java; demo project only).
 - Critical/high fixes require a regression test or a documented reason automation is not feasible.
 - CI contract and stage ownership live in `docs/ci.md` / `.github/ci/contract.json`. New test files must match exactly one blocking stage regex; skip-style calls need a quarantine entry with owner, issue URL, and expiry ≤ 30 days.
 - API route changes: also run `npm run test:api`.

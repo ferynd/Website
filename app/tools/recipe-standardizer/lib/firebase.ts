@@ -2,12 +2,11 @@
 /** Shared Firebase app; namespace identity is independent of Firebase initialization. */
 'use client';
 
-import { getApp, getApps, initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
-import { firebaseConfig } from '../../trip-cost/firebaseConfig';
+import { getSharedFirebaseApp } from '@/app/lib/firebaseApp';
 
-const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+const app = getSharedFirebaseApp();
 
 /** Shared initialized Firebase application. */
 export { app };

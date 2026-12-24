@@ -66,14 +66,10 @@ For “continue implementing fixes,” “continue audit remediation,” or “c
 
 ## WAVE 1 — Delivery and regression infrastructure
 
-- [p] **AR-07 Create a typed product manifest and static safety checks.** Findings F-010–F-017, F-135, F-149, F-151. One manifest should drive catalogues and validate route, lifecycle, sensitivity, implementation type, owner, back link, external dependency, and archive status.
-  - **Depends:** AR-00 lifecycle decision.
-  - **Accept:** catalogues derive from one source; invalid/private/missing routes fail CI; docs inventory and sensitive/static-sink checks run automatically.
-  > in progress — typed manifest, catalogue derivation, and CI safety checks implemented in `5237124` on PR #273; multiline HTML sink scanning fixed in `b3943e7`; per-interpolation escaping and HTML script extraction fixed in `8a82e10`; remaining regex and escaped-template sink bypasses fixed in `23b6d8e`. Remaining design-system findings F-014, F-015, and F-016 stay with AR-17.
-
-- [ ] **AR-18 Browser, authenticated, and concurrency test harness.** Findings F-044, F-045, browser part of F-046; T27 jobs 5 (full), 6 and 7. Playwright desktop/mobile, axe on public routes, keyboard/reduced-motion/no-JS, Auth-emulator multi-role workflows, two-context concurrency, redacted traces only; move `browser-auth` and `concurrency` from pending to blocking in `.github/ci/contract.json`.
+- [p] **AR-18 Browser, authenticated, and concurrency test harness.** Findings F-044, F-045, browser part of F-046; T27 jobs 5 (full), 6 and 7. Playwright desktop/mobile, axe on public routes, keyboard/reduced-motion/no-JS, Auth-emulator multi-role workflows, two-context concurrency, redacted traces only; move `browser-auth` and `concurrency` from pending to blocking in `.github/ci/contract.json`.
   - **Depends:** AR-06. **Evidence:** T27.
   - **Accept:** Playwright projects pass; no critical/serious axe on selected public routes; keyboard/reduced-motion/no-JS checks; multi-role Auth-emulator workflows; two-context concurrency scenarios; redacted traces are the only artifacts; `browser-auth` and `concurrency` are blocking CI jobs.
+  > in progress — Playwright desktop/mobile harness, axe/keyboard/reduced-motion/no-JS public checks, Auth-emulator multi-role workflows, two-context recipe concurrency, redacted traces, and blocking `browser-auth`/`concurrency` jobs.
 
 - [ ] **AR-19 Consolidate Vitest major and add a targeted coverage contract.** Findings F-007, rest of F-049. One Vitest major (or documented workspace) without breaking CalorieTracker's standalone package; coverage thresholds for security-critical/pure modules; risk-to-suite matrix from `contract.json`.
   - **Depends:** AR-06.

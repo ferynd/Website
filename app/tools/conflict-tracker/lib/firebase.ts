@@ -2,12 +2,12 @@
 
 export const APP_ID = 'conflict-tracker';
 
-import { getApp, getApps, initializeApp } from 'firebase/app';
 import { getAuth, type User } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
-import { firebaseConfig, ADMIN_EMAIL } from '../../trip-cost/firebaseConfig';
+import { getSharedFirebaseApp } from '@/app/lib/firebaseApp';
+import { ADMIN_EMAIL } from '../../trip-cost/firebaseConfig';
 
-const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+const app = getSharedFirebaseApp();
 
 export { app };
 export const auth = getAuth(app);

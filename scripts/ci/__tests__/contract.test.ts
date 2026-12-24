@@ -63,6 +63,12 @@ describe('test ownership and workflow policy', () => {
     expect(validate(workflow.replace('persist-credentials: false', 'persist-credentials: true')).join()).toContain('checkout-credentials:');
     expect(validate(workflow.replace('contents: read', 'contents: write')).join()).toContain('permissions:');
     expect(validate(workflow.replace('actions/checkout', 'actions/upload-artifact')).join()).toContain('artifacts:');
+    const redactedUpload = workflow.replace(
+      '      - uses: actions/checkout@' + 'a'.repeat(40) + ' # v7\n        with:\n          persist-credentials: false\n',
+      '      - uses: actions/upload-artifact@' + 'b'.repeat(40) + ' # v4\n        with:\n          name: redacted-playwright-traces\n          path: test-results\n',
+    );
+    expect(validate(redactedUpload)).toEqual([]);
+    expect(validate(redactedUpload.replace('redacted-playwright-traces', 'redacted-playwright-traces-auth'))).toEqual([]);
     expect(validate(workflow + '# secrets.EXAMPLE\n').join()).toContain('secrets:');
   });
   it('rejects quoted write permissions at workflow and job level', () => {
@@ -102,8 +108,18 @@ describe('test ownership and workflow policy', () => {
     const workflows = { '.github/workflows/ci.yml': ci, '.github/workflows/deploy-smoke.yml': 'jobs:\n  deploy-smoke:\n    name: deploy-smoke\n' };
     expect(stageErrors(contract, workflows, now)).toEqual([]);
     expect(stageErrors(contract, { ...workflows, '.github/workflows/ci.yml': ci.replace('needs: [lint, ', 'needs: [') }, now)).toContain('stages: ci-gate needs must equal blocking stages');
-    expect(stageErrors(contract, { ...workflows, '.github/workflows/ci.yml': ci + '  browser-auth:\n    name: browser-auth\n' }, now)).toContain('stages: pending job browser-auth');
-    expect(stageErrors(contract, workflows, new Date('2027-02-02')).join()).toContain('stages: invalid pending');
+    const pendingBrowserAuth = {
+      version: 1,
+      owner: '@ferynd',
+      stages: contract.stages.map((stage) => stage.id === 'browser-auth'
+        ? { ...stage, status: 'pending', tests: [], followUp: 'AR-18', reviewBy: '2027-02-01', reason: 'synthetic pending stage' }
+        : stage),
+    };
+    expect(stageErrors(pendingBrowserAuth, { ...workflows, '.github/workflows/ci.yml': ci }, now)).toContain('stages: pending job browser-auth');
+    expect(stageErrors(pendingBrowserAuth, {
+      ...workflows,
+      '.github/workflows/ci.yml': ci.replace('  browser-auth:\n    name: browser-auth\n', '').replace(', browser-auth', ''),
+    }, new Date('2027-02-02')).join()).toContain('stages: invalid pending');
   });
   it('rejects unregistered .spec test files', () => {
     expect(ownershipErrors(['tests/api/foo.spec.ts'], [{ id: 'api-contract', status: 'blocking', tests: ['^tests/api/.*\\.test\\.ts$'] }])[0]).toMatch(/unsupported \.spec/);
@@ -125,11 +141,11 @@ describe('test ownership and workflow policy', () => {
       expect(ownershipErrors([path], [{ id: 'browser-auth', status, tests: ['^tests/browser/'] }]))
         .toEqual([`ownership: ${path} owned by non-blocking stage browser-auth`]);
     }
-    const withPendingTests = { ...contract, stages: contract.stages.map((stage) => stage.id === 'browser-auth' ? { ...stage, tests: ['^tests/browser/'] } : stage) };
+    const withPendingTests = { ...contract, stages: contract.stages.map((stage) => stage.id === 'deploy-smoke' ? { ...stage, tests: ['^tests/deploy/'] } : stage) };
     const blocking = contract.stages.filter((stage) => stage.status === 'blocking').map((stage) => stage.id);
     const ci = 'jobs:\n' + blocking.map((id) => `  ${id}:\n    name: ${id}\n`).join('') + `  ci-gate:\n    needs: [${blocking.join(', ')}]\n`;
     const workflows = { '.github/workflows/ci.yml': ci, '.github/workflows/deploy-smoke.yml': 'jobs:\n  deploy-smoke:\n    name: deploy-smoke\n' };
-    expect(stageErrors(withPendingTests, workflows, now)).toEqual(['stages: non-blocking stage owns tests browser-auth']);
+    expect(stageErrors(withPendingTests, workflows, now)).toEqual(['stages: non-blocking stage owns tests deploy-smoke']);
   });
   it('detects multiline skip modifiers', () => {
     const sources = { 'app/x.test.ts': "it\n  .skip('case', () => {});\n" };

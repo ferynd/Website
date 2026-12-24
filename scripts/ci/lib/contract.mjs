@@ -112,7 +112,19 @@ export function workflowErrors(workflows) {
       const match = lines[i].match(/^\s*-?\s*uses:\s*(.*)$/);
       if (!match) continue;
       if (!/^[\w.-]+\/[\w./-]+@[a-f0-9]{40}\s+# v\d[\w.+-]*\s*$/.test(match[1])) errors.push(`action-pin: ${file}:${i + 1}`);
-      if (/actions\/upload-artifact@/i.test(match[1])) errors.push(`artifacts: ${file}`);
+      if (/actions\/upload-artifact@/i.test(match[1])) {
+        const indent = lines[i].match(/^\s*/)[0].length;
+        const step = [];
+        for (let j = i + 1; j < lines.length; j++) {
+          if (!lines[j].trim()) continue;
+          const nextIndent = lines[j].match(/^\s*/)[0].length;
+          if (nextIndent < indent || /^\s*-/.test(lines[j])) break;
+          step.push(lines[j]);
+        }
+        const allowed = step.some((line) => /^\s+name:\s*redacted-playwright-traces(?:-[a-z]+)?\s*$/.test(line))
+          && step.some((line) => /^\s+path:\s*test-results\s*$/.test(line));
+        if (!allowed) errors.push(`artifacts: ${file}`);
+      }
       if (/^actions\/checkout@/.test(match[1])) {
         const indent = lines[i].match(/^\s*/)[0].length;
         const step = [];

@@ -54,7 +54,7 @@ Contracts: [overview](nutrition/README.md), [workflow](nutrition/workflow.md), [
 
 As of 2026-12-24. Verify heads before relying on this section.
 
-Main is `96f3748` (PR #272, unresolved-220 refined audit and import, catalog 597). AR-07 typed product manifest work is in progress on a branch from that main.
+Main is `0fc9ec2` (PR #273, AR-07 typed product manifest and static safety checks). AR-18 browser, authenticated, and concurrency harness work is in progress on a branch from that main. Catalog remains 597.
 
 V5 is done: the #79 live beta validation passed every flow in the isolated project `jlb-calorietracker-beta`. #79 is archived. #82 source work merged as PR #261 (`27222c3`) and is archived; its rules deploy stays gated. Production was never contacted, and all shipped write flags stay false.
 
@@ -62,7 +62,7 @@ The curated catalog stands at 597 profiles on main. Wave 1 imported 4 of 25. Wav
 
 Next, in rough order:
 
-1. Codex re-review of the AR-07 typed product manifest PR at the sink-scanner self-audit head, then stop before merge.
+1. Codex review of the AR-18 browser harness PR, then stop before merge.
 2. #60 Part B: parked and approval-gated. ANSWER Q-011 said proceed with changes, not ready for production writes.
 3. Catalog pools: 147 remaining held items, plus pomegranate arils and extra virgin olive oil, and 217 unresolved items after the unresolved-220 pass. Eleven of those 217 are unpublished FNDDS proposals. The 123 branded manifest items need a non-USDA research track.
 4. #61 Part B stays approval-gated. #68 still needs James's approvals for production steps. #71 stays deferred. #82 rules deploy stays gated.
@@ -265,6 +265,8 @@ Append a row at each milestone (PR opened, review sent, review clean, merged). D
 | 2026-12-24 | AR-07 multiline HTML sink scan | #273 | `b3943e7` | Codex P2 on head `1ba1a17`: splitting sink statements on newlines let a multiline template literal hide unescaped user-field interpolation. The scanner now keeps complete assignments and template-literal contents intact, reports the sink line, and restores mode after quoted strings inside `${...}`. Regression tests cover unsafe and escaped multiline templates. Checks: lint, unit 2232, CalorieTracker 1269, ci:docs, ci:contract, build. | Codex re-review at the new head and green CI. Stop before merge. |
 | 2026-12-24 | AR-07 per-interpolation sink escaping and HTML script extraction | #273 | `8a82e10` | Codex P2s on head `8082074`: any `escapeHtml(...)` exempted a whole sink statement, and HTML apostrophes were lexed as JavaScript strings. The scanner now checks each executed interpolation, extracts inline `<script>` bodies while preserving line numbers, and stops quoted strings at newlines. Regression tests cover mixed escaped/unescaped interpolations, HTML apostrophes, comments, regex literals, and direct untrusted assignment. Checks: lint, unit 2232, CalorieTracker 1269, ci:docs, ci:contract, build. | Owner-requested Codex re-review at the new head and green CI. Stop before merge. |
 | 2026-12-24 | AR-07 sink-scanner self-audit | #273 | `23b6d8e` | Self-audit after the Codex P2s: a regex after `if (...)` or `return` could hide a same-line sink, and `escapeHtml` wrapping a template was checked without the surrounding call. Coverage is now computed on original statement offsets, including interpolations inside escaped templates. Regression tests cover those cases plus mixed interpolations, module scripts, and sink text in strings or comments. Checks: lint, unit 2232, CalorieTracker 1269, ci:docs, ci:contract, build. | Owner-requested Codex re-review at the new head and green CI. Stop before merge. |
+| 2026-12-24 | AR-07 typed product manifest and static safety checks | #273 | `0fc9ec2` | Merged to main. Catalogues derive from `app/lib/productManifest.ts`. F-014/F-015/F-016 remain AR-17. | Archive AR-07 and start AR-18. |
+| 2026-12-24 | AR-18 browser, authenticated, and concurrency test harness | this PR | this branch's head | Implementation from main `0fc9ec2`. Playwright desktop/mobile, axe/keyboard/reduced-motion/no-JS, Auth-emulator multi-role workflows, two-context recipe concurrency, redacted traces, and blocking `browser-auth`/`concurrency` jobs. AR-07 archived after merge verification. | Codex review at the exact head and green CI. Stop before merge. |
 
 ## Logins and setup
 

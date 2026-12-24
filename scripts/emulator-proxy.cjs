@@ -6,9 +6,12 @@ const { createRequire } = require('node:module');
 const firebaseRequire = createRequire(require.resolve('firebase-tools/package.json'));
 const undici = firebaseRequire('undici');
 // Emulator-only config (includes deferred Storage rules); see firebase.rules-test.json.
-const { emulators } = require('../firebase.rules-test.json');
+const rulesEmulators = require('../firebase.rules-test.json').emulators;
+const browserEmulators = require('../firebase.browser-test.json').emulators;
 const ports = new Set(
-  Object.values(emulators).filter(value => value.port).map(value => String(value.port)),
+  [...Object.values(rulesEmulators), ...Object.values(browserEmulators)]
+    .filter(value => value.port)
+    .map(value => String(value.port)),
 );
 const OriginalProxyAgent = undici.ProxyAgent;
 const localAgent = new undici.Agent();

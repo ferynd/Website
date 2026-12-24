@@ -20,7 +20,10 @@
     "test:api": "vitest run --config vitest.api.config.ts",
     "ci:contract": "node scripts/ci/check-contract.mjs",
     "ci:docs": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ci/check-docs-manifest.mjs",
-    "ci:smoke": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ci/http-smoke.mjs"
+    "ci:smoke": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ci/http-smoke.mjs",
+    "test:browser-public": "node scripts/ci/run-playwright.mjs --suite public",
+    "test:browser-auth": "node scripts/ci/run-playwright.mjs --suite auth",
+    "test:concurrency": "node scripts/ci/run-playwright.mjs --suite concurrency"
   },
   "dependencies": {
     "class-variance-authority": "^0.7.1",
@@ -32,10 +35,12 @@
     "recharts": "^2.15.4"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@cloudflare/workers-types": "4.20260702.1",
     "@eslint/eslintrc": "^3",
     "@firebase/rules-unit-testing": "^5.0.1",
     "@opennextjs/cloudflare": "1.20.2",
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/forms": "^0.5.10",
     "@tailwindcss/typography": "^0.5.16",
     "@types/firebase": "^2.4.32",

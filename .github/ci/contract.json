@@ -62,32 +62,32 @@
       "priority": "P0",
       "owner": "@ferynd",
       "workflow": ".github/workflows/ci.yml",
-      "tests": [],
-      "source": "T27; AR-06"
+      "tests": [
+        "^tests/browser/public/.*\\.spec\\.ts$"
+      ],
+      "source": "T27; AR-06; AR-18"
     },
     {
       "id": "browser-auth",
-      "status": "pending",
+      "status": "blocking",
       "priority": "P1",
       "owner": "@ferynd",
       "workflow": ".github/workflows/ci.yml",
-      "tests": [],
-      "source": "T27; AR-06",
-      "followUp": "AR-18",
-      "reviewBy": "2027-02-01",
-      "reason": "Requires Playwright and Firebase Auth emulator personas; rules tests are not browser auth coverage."
+      "tests": [
+        "^tests/browser/auth/.*\\.spec\\.ts$"
+      ],
+      "source": "T27; AR-18"
     },
     {
       "id": "concurrency",
-      "status": "pending",
+      "status": "blocking",
       "priority": "P1",
       "owner": "@ferynd",
       "workflow": ".github/workflows/ci.yml",
-      "tests": [],
-      "source": "T27; AR-06",
-      "followUp": "AR-18",
-      "reviewBy": "2027-02-01",
-      "reason": "Whole-document writes need two-context scenarios and AR-09 repairs; no permanent quarantine."
+      "tests": [
+        "^tests/browser/concurrency/.*\\.spec\\.ts$"
+      ],
+      "source": "T27; AR-18"
     },
     {
       "id": "docs-manifest",
