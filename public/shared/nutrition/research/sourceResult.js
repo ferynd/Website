@@ -364,16 +364,18 @@ export function normalizeSourceResult(result, target = {}) {
         for (const p of result.portions) {
             const portion = {
                 schemaVersion: 1,
-                variantRef: target.variantRef || undefined,
                 kind: p.kind,
                 unit: p.unit,
-                unitQualifier: p.unitQualifier || undefined,
                 amount: p.amount,
                 grams: p.grams,
                 state: dims.state || 'unspecified',
                 source: sourceRecord,
                 confidence: 1,
             };
+            if (target.variantRef)
+                portion.variantRef = target.variantRef;
+            if (p.unitQualifier)
+                portion.unitQualifier = p.unitQualifier;
             if (p.range && Number.isFinite(p.range.min) && Number.isFinite(p.range.max))
                 portion.range = { min: p.range.min, max: p.range.max };
             conversions.push(portion);

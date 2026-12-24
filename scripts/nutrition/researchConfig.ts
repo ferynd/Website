@@ -26,6 +26,17 @@ export const RESEARCH_CONFIG = Object.freeze({
             sha256: 'sha256:70d4235ae3a2bdf48a7b9eaa1286a83fa67b6f3270436c9ce8b008213f500129' as string | null,
             fixtureOnly: false,
         },
+        {
+            // FNDDS 2021-2023, published in FoodData Central on 2024-10-31.
+            // The official zip extracts to surveyDownload.json, not a name
+            // derived from the archive, so fileName records the extracted file.
+            id: 'fndds', dataType: 'Survey (FNDDS)', release: '2024-10-31',
+            downloadUrl: 'https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_survey_food_json_2024-10-31.zip',
+            archiveSha256: 'sha256:dfb06ae7ddc397ccd570b91c14b75438ab2ba39f64f22d321f61d4a52a77f3eb',
+            fileName: 'surveyDownload.json',
+            sha256: 'sha256:2e7eb9fda92adf1d4d784dba5eaa3a7fd4418cd86ccff383c7c9294d79e9b808' as string | null,
+            fixtureOnly: false,
+        },
     ],
     apiBase: 'https://api.nal.usda.gov/fdc/v1/',
     minRequestMs: 1000, maxRequestsPerHour: 1000,

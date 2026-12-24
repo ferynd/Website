@@ -61,7 +61,7 @@ export async function geminiBundleCli(args: string[], { output = (v: unknown) =>
     if (!Number.isSafeInteger(count) || count < 1)
         throw new Error('--count must be a positive integer');
     const dataDir = typeof flags['data-dir'] === 'string' ? flags['data-dir'] : env.FDC_DATA_DIR;
-    const datasets: BundleDataset[] = RESEARCH_CONFIG.datasets.map(pin => {
+    const datasets: BundleDataset[] = RESEARCH_CONFIG.datasets.filter(pin => pin.id === 'foundation' || pin.id === 'sr-legacy').map(pin => {
         const named = flags[`${pin.id}-file`];
         const file = typeof named === 'string' ? named : (dataDir ? path.join(dataDir, pin.fileName) : undefined);
         if (!file)
