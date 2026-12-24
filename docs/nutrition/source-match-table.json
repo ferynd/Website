@@ -7724,6 +7724,45 @@
       "reviewer": "grok-63-rubric-audit",
       "reviewedAt": "2026-12-24",
       "checklistVersion": 1
+    },
+    {
+      "manifestId": "chicken-egg-white-cooked-without-added-fat",
+      "adapter": "fdc_bulk",
+      "dataType": "Survey (FNDDS)",
+      "fdcId": "2707170",
+      "release": "2024-10-31",
+      "description": "Egg, white, cooked, no added fat",
+      "stateEvidence": "Named cooked egg white with no added fat. Fat 0.0 g. Inputs are egg white and salt. Sodium 281 mg versus raw egg white 166 mg. Household portions: 1 cup 135 g, 1 egg white 33 g. Boundary: the pooled omelet/scrambled/fried record 2707289 is a different identity; Foundation 747997 is raw and lacks sodium after parse.",
+      "rationale": "Unresolved-220 refined review: named cooked egg white with no added fat; fat 0.0 g confirms no added fat. Catalog state does not require unsalted; salt is disclosed. Re-verified at import against the pinned FNDDS file: the record exists, its dataType is Survey (FNDDS), its description is verbatim, and energy, protein, carbohydrate, total fat, and sodium rows are present.",
+      "reviewer": "grok-63-unresolved-220",
+      "reviewedAt": "2026-12-24",
+      "checklistVersion": 1
+    },
+    {
+      "manifestId": "pork-sausage-fresh-raw",
+      "adapter": "fdc_bulk",
+      "dataType": "SR Legacy",
+      "fdcId": "172934",
+      "release": "2018-04",
+      "description": "Pork sausage, link/patty, unprepared",
+      "stateEvidence": "Unprepared pork sausage link or patty. Energy 288 kcal, protein 15.4 g, carbohydrate 0.93 g, fat 24.8 g, sodium 739 mg, water 56.6 g. Portion 1 link 25 g. Boundary: reduced-fat unprepared 171635 is a different formulation; pan-fried 174578 and FNDDS 2706191 are cooked.",
+      "rationale": "Unresolved-220 refined review: USDA unprepared pork sausage is the raw as-sold fresh sausage. Re-verified at import against the pinned SR Legacy file: the record exists, its dataType is SR Legacy, its description is verbatim, and energy, protein, carbohydrate, total fat, and sodium rows are present.",
+      "reviewer": "grok-63-unresolved-220",
+      "reviewedAt": "2026-12-24",
+      "checklistVersion": 1
+    },
+    {
+      "manifestId": "snow-pea-raw",
+      "adapter": "fdc_bulk",
+      "dataType": "Survey (FNDDS)",
+      "fdcId": "2709806",
+      "release": "2024-10-31",
+      "description": "Snowpeas, raw",
+      "stateEvidence": "Named raw snowpeas. Energy 42 kcal, protein 2.8 g, carbohydrate 7.55 g, fat 0.2 g, sodium 4 mg, water 88.9 g. Mapped 100% from SR Peas, edible-podded, raw. Household portions: 1 cup 65 g, 1 snow pea 3 g. Boundary: sugar snap pea has no named record; cooked snowpea records are a different state. Recovery held edible-podded peas as a superclass of snow and snap; the named FNDDS snowpea record is the recovery cure.",
+      "rationale": "Unresolved-220 refined review: named FNDDS snowpeas, raw, with a snow-pea household portion. Mapping from edible-podded peas is disclosed. Re-verified at import against the pinned FNDDS file: the record exists, its dataType is Survey (FNDDS), its description is verbatim, and energy, protein, carbohydrate, total fat, and sodium rows are present.",
+      "reviewer": "grok-63-unresolved-220",
+      "reviewedAt": "2026-12-24",
+      "checklistVersion": 1
     }
   ]
 }
