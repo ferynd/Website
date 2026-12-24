@@ -2,7 +2,7 @@
 
 This pass reviews the 233 adjudication-held catalog items against the three pinned USDA bulk files: Foundation 2026-10-29, SR Legacy 2018-04, and FNDDS 2021-2023. The official public zips were downloaded outside the checkout, and all six SHA-256 hashes matched `scripts/nutrition/researchConfig.ts`. No FDC API, no API key, no Drive fetch, no production write, and no write-flag flip. Matching used the documented-attributes rubric James adopted in issue #215 on 2026-11-10. Identity guards stayed in place: no superclass or neighbor standing in for the named identity, no branded SKU standing in for a generic profile, and raw/cooked, drained/undrained, and added-salt/fat distinctions kept. Clear matches are imported in the [held-233 import report](population-batch-held-import.md). Borderline matches stay unpublished proposals in this report. The 123 branded items were not reviewed. Both write flags stay false.
 
-Related: [Q-018 verdicts](adjudications/q018-gemini-200-verdicts.json) · [A1 evidence matrix](a1-evidence-matrix.md) · [recovery import](population-batch-recovery-import.md) · [FNDDS import](population-batch-fndds-import.md) · [research pipeline](research-pipeline.md)
+Related: [Q-018 verdicts](adjudications/q018-gemini-200-verdicts.json) · [A1 evidence matrix](a1-evidence-matrix.md) · [recovery import](population-batch-recovery-import.md) · [FNDDS import](population-batch-fndds-import.md) · [research pipeline](research-pipeline.md) · [rubric-refinement audit](rubric-refinement-policy-audit.md)
 
 ## Scope reconstruction
 
