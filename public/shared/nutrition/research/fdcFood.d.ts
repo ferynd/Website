@@ -42,6 +42,12 @@ export interface FdcSourceResult {
     servingSizeUnit: string | null;
     extractedStateWords: string[];
 }
+export declare function parseFnddsPortionDescription(description: string): {
+    amount: number;
+    unit: string;
+    unitQualifier?: string;
+    description: string;
+} | null;
 export declare function parseFdcFood(json: any, options?: {
     release?: string;
     accessedAt?: string;
