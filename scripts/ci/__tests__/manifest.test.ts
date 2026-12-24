@@ -59,9 +59,23 @@ describe('manifest catalogue validation', () => {
 describe('static safety validators', () => {
   it('fails unsafe sinks, missing back links, undeclared CDNs, and implementation titles', () => {
     expect(staticSinkErrors('public/tools/example/index.html', 'node.innerHTML = `<p>${user.name}</p>`;')).toEqual([
-      'static-sink: public/tools/example/index.html interpolates untrusted data into an HTML sink',
+      'static-sink: public/tools/example/index.html:1 interpolates untrusted data into an HTML sink',
     ]);
     expect(staticSinkErrors('public/tools/example/index.html', 'node.innerHTML = `<p>${escapeHtml(user.name)}</p>`;')).toEqual([]);
+    expect(staticSinkErrors(
+      'public/tools/example/index.html',
+      'node.innerHTML = `\n  <p>${user.name}</p>\n`;',
+    )).toEqual([
+      'static-sink: public/tools/example/index.html:1 interpolates untrusted data into an HTML sink',
+    ]);
+    expect(staticSinkErrors(
+      'public/tools/example/index.html',
+      'node.innerHTML = `\n  <p>${escapeHtml(user.name)}</p>\n`;',
+    )).toEqual([]);
+    expect(staticSinkErrors(
+      'public/tools/example/index.html',
+      'node.innerHTML = rows.map((value) => `\n  <p>${value ?? \'—\'}</p>\n`).join(\'\');\nlater.name;',
+    )).toEqual([]);
     expect(staticSinkErrors('public/tools/example/index.html', 'eval(payload); document.write(html);')).toEqual([
       'static-sink: public/tools/example/index.html uses eval',
       'static-sink: public/tools/example/index.html uses document.write',
