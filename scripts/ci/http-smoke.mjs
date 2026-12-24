@@ -1,5 +1,5 @@
-import fs from 'node:fs';
-import { CATALOGUES, catalogueHrefs } from './lib/catalogue.mjs';
+import { CATALOGUES } from './lib/catalogue.mjs';
+import { loadProductManifest } from './lib/load-manifest.mjs';
 import { allowedProbeUrl, followSameOriginRedirects, scriptChunks } from './lib/smoke.mjs';
 const args = process.argv.slice(2), options = {};
 for (let i = 0; i < args.length; i += 2) {
@@ -41,7 +41,8 @@ function check(ok, method, path, status, name) {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${method} ${path} ${status} ${name}`);
   if (!ok) failed = true;
 }
-const catalogues = Object.fromEntries(CATALOGUES.map((path) => [path, catalogueHrefs(fs.readFileSync(`app${path}/page.tsx`, 'utf8'))]));
+const manifest = await loadProductManifest();
+const catalogues = Object.fromEntries(CATALOGUES.map((path) => [path, manifest.catalogueHrefs(path.slice(1))]));
 const paths = [...new Set(['/', ...CATALOGUES, '/style-guide', ...Object.values(catalogues).flat(), '/shared-styles.css'])];
 for (const path of paths) {
   const response = await requestFollowingSameOrigin(path);
@@ -54,6 +55,13 @@ for (const [path, hrefs] of Object.entries(catalogues)) {
 for (const path of ['/trips/JapanTrip.html', '/tools/cifi-research-estimator', ...(options.profile === 'deployed' ? ['/tools/CalorieTracker/node_modules/vitest/package.json'] : [])]) {
   const response = await request(path);
   check(response.status === 404, 'GET', path, response.status, 'private-path-absent');
+}
+{
+  const titles = { '/games': 'Games', '/tools': 'Tools', '/trips': 'Trips', '/style-guide': 'Style Guide' };
+  for (const [path, title] of Object.entries(titles)) {
+    const response = await request(path);
+    check(response.status === 200 && response.body.includes(`<title>${title} • James Berto</title>`), 'GET', path, response.status, `document-title:${title}`);
+  }
 }
 for (const path of ['/', '/tools/social-security/index.html']) {
   const response = await requestFollowingSameOrigin(path);

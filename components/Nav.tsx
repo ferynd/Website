@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { usePathname } from 'next/navigation';
+import { isNavActive } from '@/app/lib/navActive';
 
 /* ------------------------------------------------------------ */
 /* CONFIGURATION: navigation links & classes                    */
@@ -43,12 +44,13 @@ export default function Nav() {
         </button>
         <ul className="hidden md:flex gap-6">
           {navLinks.map((link) => {
-            const isActive = pathname === link.href;
+            const isActive = isNavActive(pathname, link.href);
             return (
               <li key={link.href}>
                 <Link
                   className={`${linkBaseClass} ${isActive ? activeLinkClass : inactiveLinkClass}`}
                   href={link.href}
+                  aria-current={pathname === link.href ? 'page' : isActive ? 'true' : undefined}
                 >
                   {link.label}
                 </Link>
@@ -65,12 +67,13 @@ export default function Nav() {
       >
         <ul className="px-4 py-4 space-y-4">
           {navLinks.map((link) => {
-            const isActive = pathname === link.href;
+            const isActive = isNavActive(pathname, link.href);
             return (
               <li key={link.href}>
                 <Link
                   className={`block py-4 ${linkBaseClass} ${isActive ? activeLinkClass : inactiveLinkClass}`}
                   href={link.href}
+                  aria-current={pathname === link.href ? 'page' : isActive ? 'true' : undefined}
                   onClick={() => setOpen(false)}
                 >
                   {link.label}

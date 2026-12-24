@@ -108,7 +108,7 @@
     </style>
 </head>
 <body class="text-primary">
-    <nav class="p-2 text-sm"><a href="/" class="text-accent underline-on-hover">Back to Hub</a></nav>
+    <nav class="p-2 text-sm"><a href="/trips" class="text-accent underline-on-hover">Back to Trips</a> · <a href="/" class="text-accent underline-on-hover">Back to Hub</a></nav>
 
     <div class="p-4 w-full">
 
@@ -445,27 +445,46 @@
         const optionsPanel = document.getElementById('options-panel');
         const highlightContainer = document.getElementById('highlight-container');
         
-        // Populate the options panel
-        let content = `
-            <div class="flex items-center">
-                <input type="radio" id="clear-highlights" name="highlight-option" value="clear" class="mr-2" checked>
-                <label for="clear-highlights" class="font-semibold">Clear Highlights</label>
-            </div>
-        `;
+        // Populate the options panel with DOM nodes so labels stay text, not HTML.
+        optionsPanel.replaceChildren();
+        const clearRow = document.createElement('div');
+        clearRow.className = 'flex items-center';
+        const clearInput = document.createElement('input');
+        clearInput.type = 'radio';
+        clearInput.id = 'clear-highlights';
+        clearInput.name = 'highlight-option';
+        clearInput.value = 'clear';
+        clearInput.className = 'mr-2';
+        clearInput.checked = true;
+        const clearLabel = document.createElement('label');
+        clearLabel.htmlFor = 'clear-highlights';
+        clearLabel.className = 'font-semibold';
+        clearLabel.textContent = 'Clear Highlights';
+        clearRow.append(clearInput, clearLabel);
+        optionsPanel.append(clearRow);
 
         optionsData.forEach(category => {
-            content += `<h4 class="font-bold mt-4 text-gray-700">${category.category}</h4>`;
+            const heading = document.createElement('h4');
+            heading.className = 'font-bold mt-4 text-gray-700';
+            heading.textContent = category.category;
+            optionsPanel.append(heading);
             category.items.forEach(item => {
                 const id = `option-${item.name.replace(/\s+/g, '-')}`;
-                content += `
-                    <div class="flex items-center ml-2">
-                        <input type="radio" id="${id}" name="highlight-option" value="${item.name}" class="mr-2">
-                        <label for="${id}">${item.name}</label>
-                    </div>
-                `;
+                const row = document.createElement('div');
+                row.className = 'flex items-center ml-2';
+                const input = document.createElement('input');
+                input.type = 'radio';
+                input.id = id;
+                input.name = 'highlight-option';
+                input.value = item.name;
+                input.className = 'mr-2';
+                const label = document.createElement('label');
+                label.htmlFor = id;
+                label.textContent = item.name;
+                row.append(input, label);
+                optionsPanel.append(row);
             });
         });
-        optionsPanel.innerHTML = content;
 
         // Add event listener for options panel
         optionsPanel.addEventListener('change', function(e) {

@@ -42,6 +42,7 @@ import TripList from './components/TripList';
 import LoadingStatus from './components/ui/LoadingStatus';
 import TripDetail from './components/TripDetail/TripDetail';
 import { TripProvider } from './TripContext';
+import Link from 'next/link';
 
 export default function TripCostPage() {
   // auth state
@@ -206,16 +207,29 @@ export default function TripCostPage() {
     setConfirmDeleteTrip(null);
   };
 
+  const backToTools = (
+    <p className="max-w-7xl mx-auto px-4 pt-4">
+      <Link href="/tools" className="text-sm text-accent underline-offset-2 hover:underline focus-ring">
+        ← Back to Tools
+      </Link>
+    </p>
+  );
+
   if (authLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-surface-2">
-        <LoadingStatus>Loading…</LoadingStatus>
+      <div className="min-h-screen bg-surface-2">
+        {backToTools}
+        <div className="flex min-h-[50vh] items-center justify-center">
+          <LoadingStatus>Loading…</LoadingStatus>
+        </div>
       </div>
     );
   }
 
   if (!user || showAuth) {
     return (
+      <>
+      {backToTools}
       <AuthForm
         isLogin={isLogin}
         authEmail={authEmail}
@@ -233,22 +247,27 @@ export default function TripCostPage() {
           setAuthError('');
         }}
       />
+      </>
     );
   }
 
   if (selectedTripId) {
     return (
+      <>
+      {backToTools}
       <TripProvider selectedTripId={selectedTripId} userProfile={userProfile}>
         <TripDetail
           onBack={() => setSelectedTripId(null)}
           userProfile={userProfile}
         />
       </TripProvider>
+      </>
     );
   }
 
   return (
     <>
+      {backToTools}
       {(tripsError || deepLinkError) && (
         <div role="alert" className="max-w-2xl mx-auto mt-4 rounded-lg border border-error/30 bg-error/10 px-4 py-3 text-sm text-error">
           {tripsError ?? deepLinkError}

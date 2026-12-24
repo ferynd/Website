@@ -4,6 +4,9 @@ import Button from '@/components/Button';
 import Input from '@/components/Input';
 import Select from '@/components/Select';
 import ProjectCard from '@/components/ProjectCard';
+import Nav from '@/components/Nav';
+import CatalogCard from '@/components/CatalogCard';
+import { catalogueItems } from '@/app/lib/productManifest';
 
 /* ------------------------------------------------------------ */
 /* CONFIGURATION: color tokens, button variants, spacing sizes  */
@@ -44,6 +47,8 @@ export default function StyleGuidePage() {
   }, []);
 
   return (
+    <div>
+      <Nav />
     <div className="container-tight py-16 space-y-16">
       <section>
         <h2 className="text-3xl font-semibold mb-8">Colors</h2>
@@ -120,16 +125,24 @@ export default function StyleGuidePage() {
 
       <section>
         <h2 className="text-3xl font-semibold mb-8">Cards</h2>
+        <p className="mb-4 text-text-2">Production catalogues use CatalogCard. ProjectCard remains a style-guide example and requires a real destination.</p>
+        <div className="mb-8 space-y-4">
+          {catalogueItems('games').slice(0, 1).map((item) => (
+            <CatalogCard key={item.id} item={item} />
+          ))}
+        </div>
         <div className="grid gap-8 sm:grid-cols-2">
           <ProjectCard
             title="Project Alpha"
             description="A short description of Project Alpha."
             tags={['TypeScript', 'Next.js']}
+            href="/style-guide"
           />
           <ProjectCard
             title="Project Beta"
             description="Another project card layout."
             tags={['Design', 'UI']}
+            href="/style-guide"
           />
         </div>
       </section>
@@ -187,6 +200,7 @@ export default function StyleGuidePage() {
           </div>
         </div>
       </section>
+    </div>
     </div>
   );
 }

@@ -1,11 +1,6 @@
-/* ------------------------------------------------------------ */
-/* CONFIGURATION: default link target for project cards         */
-/* ------------------------------------------------------------ */
-const defaultHref = '#';
+type Props = { title: string; description: string; tags?: string[]; href: string; imageUrl?: string };
 
-type Props = { title: string; description: string; tags?: string[]; href?: string; imageUrl?: string };
-
-export default function ProjectCard({ title, description, tags = [], href = defaultHref, imageUrl }: Props) {
+export default function ProjectCard({ title, description, tags = [], href, imageUrl }: Props) {
   return (
     <a href={href} className="group block rounded-xl3 overflow-hidden border border-border bg-surface-1 shadow-1 transition-all duration-200 ease-in-out hover:shadow-2 hover:shadow-glow focus-ring">
       {imageUrl && (
