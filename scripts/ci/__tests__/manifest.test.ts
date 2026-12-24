@@ -126,6 +126,44 @@ describe('static safety validators', () => {
     )).toEqual([
       'static-sink: public/tools/example/app.js:2 interpolates untrusted data into an HTML sink',
     ]);
+    expect(staticSinkErrors(
+      'public/tools/example/app.js',
+      'if (ok) /foo\'/.test(value); node.innerHTML = user.name;',
+    )).toEqual([
+      'static-sink: public/tools/example/app.js:1 interpolates untrusted data into an HTML sink',
+    ]);
+    expect(staticSinkErrors(
+      'public/tools/example/app.js',
+      'function read() { return /\'/; } node.innerHTML = user.email;',
+    )).toEqual([
+      'static-sink: public/tools/example/app.js:1 interpolates untrusted data into an HTML sink',
+    ]);
+    expect(staticSinkErrors(
+      'public/tools/example/app.js',
+      'node.innerHTML = escapeHtml(`<p>${user.name}</p>`);',
+    )).toEqual([]);
+    expect(staticSinkErrors(
+      'public/tools/example/app.js',
+      'node.innerHTML = escapeHtml(`<p>${user.name}</p>`) + user.email;',
+    )).toEqual([
+      'static-sink: public/tools/example/app.js:1 interpolates untrusted data into an HTML sink',
+    ]);
+    expect(staticSinkErrors(
+      'public/tools/example/app.js',
+      'node.innerHTML = `${escapeHtml(user.name) + user.email}`;',
+    )).toEqual([
+      'static-sink: public/tools/example/app.js:1 interpolates untrusted data into an HTML sink',
+    ]);
+    expect(staticSinkErrors(
+      'public/tools/example/index.html',
+      '<p>Owner\'s tool</p><script type="module">node.innerHTML = `<p>${user.name}</p>`;</script>',
+    )).toEqual([
+      'static-sink: public/tools/example/index.html:1 interpolates untrusted data into an HTML sink',
+    ]);
+    expect(staticSinkErrors(
+      'public/tools/example/app.js',
+      'const text = "node.innerHTML = user.name";\n/* node.innerHTML = user.email; */',
+    )).toEqual([]);
     expect(staticSinkErrors('public/tools/example/index.html', 'eval(payload); document.write(html);')).toEqual([
       'static-sink: public/tools/example/index.html uses eval',
       'static-sink: public/tools/example/index.html uses document.write',

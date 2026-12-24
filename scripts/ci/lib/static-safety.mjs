@@ -4,7 +4,9 @@ const USER_FIELD = /\.(?:name|email|address|phone|title)\b/g;
 const TAILWIND_CDN = /cdn\.tailwindcss\.com|unpkg\.com\/tailwindcss|cdn\.jsdelivr\.net\/npm\/tailwindcss/i;
 const IMPLEMENTATION_TITLE = /<title>[^<]*—\s*Fixed<\/title>/i;
 const CONTINUE_END = /(?:[=+\-*/%?:,.({\[&|!<>]|=>)$/;
-const REGEX_PREFIX = /(?:^|[=(:,\[!&|?{};+\-*%~^<>])\s*$/;
+const REGEX_PREFIX = /(?:^|[=(:,\[!&|?{};+\-*%~^<>}])\s*$/;
+const REGEX_KEYWORD = /\b(?:return|throw|case|else|do|typeof|void|delete|new|in|instanceof|of|yield|await)$/;
+const CONTROL_PAREN = /\b(?:if|while|for|with|switch|catch)$/;
 
 function isIdentChar(char) {
   return Boolean(char) && /[A-Za-z0-9_$]/.test(char);
@@ -129,6 +131,31 @@ function skipTemplateExpression(source, start) {
   return i;
 }
 
+function matchingOpenParen(source, closeIndex) {
+  let depth = 0;
+  for (let i = closeIndex; i >= 0; i -= 1) {
+    const char = source[i];
+    if (char === ')') depth += 1;
+    else if (char === '(') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function isRegexStart(source, index) {
+  if (source[index] !== '/' || source[index + 1] === '/' || source[index + 1] === '*') return false;
+  const before = source.slice(0, index);
+  if (REGEX_PREFIX.test(before.slice(-24))) return true;
+  const trimmed = before.trimEnd();
+  if (REGEX_KEYWORD.test(trimmed)) return true;
+  if (!trimmed.endsWith(')')) return false;
+  const open = matchingOpenParen(source, trimmed.length - 1);
+  if (open === -1) return false;
+  return CONTROL_PAREN.test(source.slice(0, open).trimEnd());
+}
+
 function skipLiteralOrComment(source, i) {
   const char = source[i];
   const next = source[i + 1];
@@ -136,7 +163,7 @@ function skipLiteralOrComment(source, i) {
   if (char === '/' && next === '*') return skipBlockComment(source, i);
   if (char === '\'' || char === '"') return skipQuoted(source, i, char);
   if (char === '`') return skipTemplate(source, i);
-  if (char === '/' && REGEX_PREFIX.test(source.slice(Math.max(0, i - 24), i))) return skipRegex(source, i);
+  if (isRegexStart(source, i)) return skipRegex(source, i);
   return i;
 }
 
@@ -283,7 +310,7 @@ function sinkStatements(source) {
         step();
         continue;
       }
-      if (char === '/' && REGEX_PREFIX.test(source.slice(Math.max(0, cursor - 24), cursor))) {
+      if (isRegexStart(source, cursor)) {
         mode = 'regex';
         step();
         continue;
@@ -344,14 +371,14 @@ function sinkStatements(source) {
   return statements;
 }
 
-function executedSpans(statement) {
-  const spans = [];
+function executedRanges(statement, offset = 0) {
+  const ranges = [];
   let i = 0;
   const n = statement.length;
   let codeStart = 0;
 
   const flushCode = (end) => {
-    if (end > codeStart) spans.push(statement.slice(codeStart, end));
+    if (end > codeStart) ranges.push([offset + codeStart, offset + end]);
   };
 
   while (i < n) {
@@ -390,7 +417,8 @@ function executedSpans(statement) {
         if (statement[i] === '$' && statement[i + 1] === '{') {
           const exprStart = i + 2;
           const exprEnd = skipTemplateExpression(statement, exprStart);
-          spans.push(...executedSpans(statement.slice(exprStart, Math.max(exprStart, exprEnd - 1))));
+          const expr = statement.slice(exprStart, Math.max(exprStart, exprEnd - 1));
+          ranges.push(...executedRanges(expr, offset + exprStart));
           i = exprEnd;
           continue;
         }
@@ -399,7 +427,7 @@ function executedSpans(statement) {
       codeStart = i;
       continue;
     }
-    if (char === '/' && REGEX_PREFIX.test(statement.slice(Math.max(0, i - 24), i))) {
+    if (isRegexStart(statement, i)) {
       flushCode(i);
       i = skipRegex(statement, i);
       codeStart = i;
@@ -408,46 +436,102 @@ function executedSpans(statement) {
     i += 1;
   }
   flushCode(n);
-  return spans;
+  return ranges;
 }
 
-function escapeHtmlRanges(span) {
+function skipTemplatePreservingExpressions(statement, start, visit) {
+  let i = start + 1;
+  while (i < statement.length) {
+    if (statement[i] === '\\') {
+      i += 2;
+      continue;
+    }
+    if (statement[i] === '`') return i + 1;
+    if (statement[i] === '$' && statement[i + 1] === '{') {
+      const exprStart = i + 2;
+      const exprEnd = skipTemplateExpression(statement, exprStart);
+      visit(statement.slice(exprStart, Math.max(exprStart, exprEnd - 1)), exprStart);
+      i = exprEnd;
+      continue;
+    }
+    i += 1;
+  }
+  return i;
+}
+
+function escapeHtmlRanges(statement, offset = 0) {
   const ranges = [];
-  const re = /\bescapeHtml\s*\(/g;
-  let match;
-  while ((match = re.exec(span))) {
-    let i = match.index + match[0].length;
-    let depth = 1;
-    while (i < span.length && depth > 0) {
-      const next = skipLiteralOrComment(span, i);
-      if (next !== i) {
-        i = next;
+  let i = 0;
+  while (i < statement.length) {
+    const char = statement[i];
+    const next = statement[i + 1];
+    if (char === '/' && next === '/') {
+      i = skipLineComment(statement, i);
+      continue;
+    }
+    if (char === '/' && next === '*') {
+      i = skipBlockComment(statement, i);
+      continue;
+    }
+    if (char === '\'' || char === '"') {
+      i = skipQuoted(statement, i, char);
+      continue;
+    }
+    if (char === '`') {
+      i = skipTemplatePreservingExpressions(statement, i, (expr, exprStart) => {
+        ranges.push(...escapeHtmlRanges(expr, offset + exprStart));
+      });
+      continue;
+    }
+    if (isRegexStart(statement, i)) {
+      i = skipRegex(statement, i);
+      continue;
+    }
+    if (
+      statement.startsWith('escapeHtml', i)
+      && !isIdentChar(statement[i - 1])
+      && !isIdentChar(statement[i + 10])
+    ) {
+      let cursor = i + 10;
+      while (cursor < statement.length && /\s/.test(statement[cursor])) cursor += 1;
+      if (statement[cursor] === '(') {
+        let depth = 1;
+        cursor += 1;
+        while (cursor < statement.length && depth > 0) {
+          const skipped = skipLiteralOrComment(statement, cursor);
+          if (skipped !== cursor) {
+            cursor = skipped;
+            continue;
+          }
+          if (statement[cursor] === '(') depth += 1;
+          if (statement[cursor] === ')') depth -= 1;
+          cursor += 1;
+        }
+        ranges.push([offset + i, offset + cursor]);
+        i = cursor;
         continue;
       }
-      if (span[i] === '(') depth += 1;
-      if (span[i] === ')') depth -= 1;
-      i += 1;
     }
-    ranges.push([match.index, i]);
+    i += 1;
   }
   return ranges;
 }
 
-function spanHasUnescapedUntrusted(span) {
-  const ranges = escapeHtmlRanges(span);
-  const covered = (index) => ranges.some(([start, end]) => index >= start && index < end);
-  for (const re of [USER_SOURCE, USER_FIELD]) {
-    re.lastIndex = 0;
-    let match;
-    while ((match = re.exec(span))) {
-      if (!covered(match.index)) return true;
-    }
-  }
-  return false;
+function inRanges(ranges, index) {
+  return ranges.some(([start, end]) => index >= start && index < end);
 }
 
 function statementHasUnescapedUntrusted(statement) {
-  return executedSpans(statement).some(spanHasUnescapedUntrusted);
+  const executed = executedRanges(statement);
+  const escaped = escapeHtmlRanges(statement);
+  for (const re of [USER_SOURCE, USER_FIELD]) {
+    re.lastIndex = 0;
+    let match;
+    while ((match = re.exec(statement))) {
+      if (inRanges(executed, match.index) && !inRanges(escaped, match.index)) return true;
+    }
+  }
+  return false;
 }
 
 export function staticSinkErrors(file, source) {
