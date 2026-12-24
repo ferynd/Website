@@ -21,7 +21,7 @@ Staged, release-blocking checks for `ferynd/Website` (AR-06 / T27). Workflow: `.
 
 Pending stages are recorded in `contract.json` with owner, follow-up, and review-by date. They are **not** workflow jobs, so they cannot show a fake green check. `docs-manifest` fails if any T27 stage is neither a job nor a valid pending entry, or if a pending/post-deploy stage lists `tests` patterns (only blocking stages run tests).
 
-`docs-manifest` also enforces workflow policy (SHA-pinned actions, no artifact upload, `persist-credentials: false`, no `write` permission in any quoting, and no `secrets` context access in `ci.yml` in any form) and validates documentation links, including `#fragment` targets against GitHub-style heading slugs or explicit `id`/`name` anchors in Markdown files.
+`docs-manifest` also enforces workflow policy (SHA-pinned actions, no artifact upload, `persist-credentials: false`, no `write` permission in any quoting, and no `secrets` context access in `ci.yml` in any form) and validates documentation links, including `#fragment` targets against GitHub-style heading slugs or explicit `id`/`name` anchors in Markdown files. Catalogue routes, lifecycle, sensitivity, back links, declared external script/style origins, the generated `docs/product-inventory.md`, and static HTML/JS sink checks now come from `app/lib/productManifest.ts` (AR-07). Retired Japan and CIFI routes must stay uncatalogued and absent.
 
 `browser-public` is HTTP-level only in AR-06 (catalogue routes, no-JS catalogue links, Japan 404, removed CIFI estimator 404, security headers, unauthenticated transcriber probes, and a 404 for the `.map` of every JS chunk referenced by any smoked page). Catalogue `index.html` hrefs may 307 to the same-origin trailing-slash URL; the smoke follows that hop and then requires 200. Off-host redirects still fail. Accessibility, keyboard, mobile, reduced-motion, and real browser-auth/concurrency harnesses are AR-18.
 
@@ -96,4 +96,4 @@ Commit-SHA verification against the live Worker is blocked on F-152 (AR-01) and 
 - **AR-18** — Playwright matrix, browser-auth, concurrency, redacted traces.
 - **AR-19** — single Vitest major + targeted coverage.
 - **AR-20** — privacy-safe observability, error boundaries, readiness.
-- **AR-07** — typed product manifest replacing catalogue regex parsing.
+- **AR-17** — remaining static CSS, token, and form-control design-system work (F-014, F-015, F-016).

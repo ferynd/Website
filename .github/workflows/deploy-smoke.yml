@@ -34,4 +34,4 @@ jobs:
       - name: Check public deployment without provider calls
         env:
           SMOKE_TARGET: ${{ inputs.target || 'production' }}
-        run: node scripts/ci/http-smoke.mjs --profile deployed --target "$SMOKE_TARGET"
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ci/http-smoke.mjs --profile deployed --target "$SMOKE_TARGET"

@@ -99,7 +99,7 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: node scripts/ci/check-contract.mjs
-      - run: node scripts/ci/check-docs-manifest.mjs
+      - run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ci/check-docs-manifest.mjs
       - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color=false .github/workflows/ci.yml .github/workflows/deploy-smoke.yml
 
   rules-emulator:
@@ -151,7 +151,7 @@ jobs:
             echo "source maps must not ship in Worker assets" >&2
             exit 1
           fi
-          node scripts/ci/check-docs-manifest.mjs --only sensitive --root .open-next/assets
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ci/check-docs-manifest.mjs --only sensitive --root .open-next/assets
 
   browser-public:
     name: browser-public

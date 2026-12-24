@@ -12,6 +12,7 @@ describe('catalogue resolution', () => {
     expect(catalogueErrors(pages, exists)).toEqual([]);
     expect(catalogueErrors(pages, () => false)).toHaveLength(2);
     expect(routeCandidates('/tools/example?x=1#target')).toContain('app/tools/example/page.tsx');
+    expect(routeCandidates('/games/example/index.html')).toEqual(['public/games/example/index.html']);
     expect(routeCandidates('/../private')).toEqual([]);
   });
 });

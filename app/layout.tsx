@@ -12,7 +12,10 @@ const poppins = Poppins({
 });
 
 export const metadata = {
-  title: 'James Berto • Projects & Games',
+  title: {
+    default: 'James Berto • Projects & Games',
+    template: '%s • James Berto',
+  },
   description: 'Projects, games, and experiments.',
 };
 

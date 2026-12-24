@@ -188,18 +188,21 @@ export default function TranscriberPage() {
 
   if (!user) {
     return (
-      <AuthForm
-        isLogin
-        allowSignUp={false}
-        title="Transcriber"
-        subtitle="Private tool — sign in with the site owner's account to continue."
-        authEmail={authEmail}
-        setAuthEmail={setAuthEmail}
-        authPassword={authPassword}
-        setAuthPassword={setAuthPassword}
-        authError={authError}
-        onSubmit={handleAuthSubmit}
-      />
+      <main className="bg-bg text-text min-h-dvh">
+        <Nav />
+        <AuthForm
+          isLogin
+          allowSignUp={false}
+          title="Transcriber"
+          subtitle="Private tool — sign in with the site owner's account to continue."
+          authEmail={authEmail}
+          setAuthEmail={setAuthEmail}
+          authPassword={authPassword}
+          setAuthPassword={setAuthPassword}
+          authError={authError}
+          onSubmit={handleAuthSubmit}
+        />
+      </main>
     );
   }
 

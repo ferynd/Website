@@ -12,9 +12,10 @@ app/
   layout.tsx         # Sets HTML, theme, global font
   loading.tsx        # Fullscreen animated progress bar during route transitions
   page.tsx           # Home hub with cards for Games, Tools, Trips
-  games/page.tsx     # Reads a hardcoded list -> links to /public/games/**/index.html
-  tools/page.tsx     # Lists React Trip Cost and /public/tools/* static tools
-  trips/page.tsx     # Lists /public/trips/** itineraries
+  games/page.tsx     # Catalogue derived from app/lib/productManifest.ts
+  tools/page.tsx     # Catalogue derived from app/lib/productManifest.ts
+  trips/page.tsx     # Catalogue derived from app/lib/productManifest.ts
+  lib/productManifest.ts # Typed product manifest and catalogue derivation
   style-guide/page.tsx # Shows tokens (colors, spacing) and base components
   tools/trip-cost/   # Firebase-backed app (Auth + Firestore + context + screens)
   tools/date-night/  # Date Night Roulette (Auth + Firestore + weighted roller + reviews)
@@ -28,7 +29,7 @@ app/
     lib/                    # Schema/workflow, scaling/display, nutrition*, recipeRevision, namespaces, Firestore ports
     __tests__/              # Saved-shape fixtures, scaling/bake/display, nutrition/export view models, atomic revision races
 components/
-  Button.tsx, Input.tsx, Select.tsx, Nav.tsx, ProjectCard.tsx
+  Button.tsx, Input.tsx, Select.tsx, Nav.tsx, CatalogCard.tsx, ProjectCard.tsx
 public/
   games/**            # Noir Detective Idea; Emeril: A World Divided
   tools/**            # Trip Cost link lives in /app; CalorieTracker; Social Security tools
@@ -42,6 +43,8 @@ public/
 - **Icons:** `lucide-react` throughout.
 
 ## Games, Tools, Trips
+Catalogue pages read `app/lib/productManifest.ts`. The generated inventory is `docs/product-inventory.md`. Retired routes stay in the manifest with `catalogue: false` so CI can assert they are absent: `/trips/JapanTrip.html` (AR-00) and `/tools/cifi-research-estimator` (PR #267).
+
 - **Games** (static):  
 - **Noir Detective Idea** — An interactive detective story concept (Static HTML).  
   Path: `/games/noir_detective_idea/index.html`
@@ -49,16 +52,18 @@ public/
   Path: `/games/Emeril_A_World_Divided/index.html`
 
 - **Tools**:  
-- **Trip Cost Calculator** — Split expenses and calculate balances for a group trip.
-  Path: `/tools/trip-cost`
+- **Transcriber** — Private, admin-only tool that turns a long recording into raw + cleaned, speaker-labeled, timestamped `.txt` transcripts via a provider-selectable pipeline (OpenAI diarized/Whisper, or direct Gemini transcription) with speaker reference clips, deterministic cross-chunk speaker reconciliation + a quality-gated targeted repair stage, sparse text correction, error-recovery retry/fallback, and a separate argument-classification stage with range-based export.
+  Path: `/tools/transcriber`
+- **Movie/TV Show Tracker** — Firebase-backed shared watchlist with ratings, notes, Gemini title classification, local model settings, and mood recommendations that can include rewatchable completed shows.
+  Path: `/tools/shows`
+- **Conflict Tracker** — Private place to reflect after conflict and track ownership over time.
+  Path: `/tools/conflict-tracker`
 - **Trip Planner** — Firebase-backed itinerary planner with Auth + Firestore, timeline UI, idea library, and shared settings/map panels.
   Path: `/tools/trip-planner`
 - **Date Night Roulette** — Firebase-backed picker for date ideas/modifiers with veto/accept flow, batch CSV uploads for pool items, and photo/review history.
   Path: `/tools/date-night`
-- **Movie/TV Show Tracker** — Firebase-backed shared watchlist with ratings, notes, Gemini title classification, local model settings, and mood recommendations that can include rewatchable completed shows.
-  Path: `/tools/shows`
-- **Transcriber** — Private, admin-only tool that turns a long recording into raw + cleaned, speaker-labeled, timestamped `.txt` transcripts via a provider-selectable pipeline (OpenAI diarized/Whisper, or direct Gemini transcription) with speaker reference clips, deterministic cross-chunk speaker reconciliation + a quality-gated targeted repair stage, sparse text correction, error-recovery retry/fallback, and a separate argument-classification stage with range-based export.
-  Path: `/tools/transcriber`
+- **Trip Cost Calculator** — Split expenses and calculate balances for a group trip.
+  Path: `/tools/trip-cost`
 - **Recipe Standardizer** — Firebase-backed, phone-first kitchen workflow for ChatGPT-converted recipes: strict-JSON import (schema v2 with named prep groups, named step results, and a structured timeline; v1 recipes load via a silent compat path), a workflow timeline with active/passive time and overlapped waits, Prep/Execution views built on named intermediates, gram-first scaling, an Ingredients hub grouped by prep group with workflow/shopping-pantry/grocery modes, a derived Nutrition panel, and per-user Firestore saves with revision conflict resolution and bake review.
   Path: `/tools/recipe-standardizer`
 - **Calorie Tracker** — Static ES-module nutrition tracker. Nutrient keys, labels, and bounds come from `public/shared/nutrition/`. Detail nutrients are readable in the staged record; food writes stay the historical 24-number shape while `NUTRIENT_V2_WRITES_ENABLED` is false. The service worker cache is `nutritrack-v5` and is network-first for JavaScript and HTML.
@@ -69,7 +74,7 @@ public/
   Path: `/tools/social-security-calculator/index.html`
 
 - **Trips** (static):  
-- **Chicago Trip Itinerary** — An itinerary for a trip to Chicago (Static HTML).  
+- **Chicago Trip Itinerary** — A published retrospective itinerary for a weekend trip to Chicago (Static HTML).  
   Path: `/trips/ChicagoTripItinerary/index.html`
 
 ## Movie/TV Show Tracker: AI Model Selection

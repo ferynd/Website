@@ -19,8 +19,8 @@
     "transcriber:eval": "vite-node scripts/transcriberEval.ts --",
     "test:api": "vitest run --config vitest.api.config.ts",
     "ci:contract": "node scripts/ci/check-contract.mjs",
-    "ci:docs": "node scripts/ci/check-docs-manifest.mjs",
-    "ci:smoke": "node scripts/ci/http-smoke.mjs"
+    "ci:docs": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ci/check-docs-manifest.mjs",
+    "ci:smoke": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ci/http-smoke.mjs"
   },
   "dependencies": {
     "class-variance-authority": "^0.7.1",

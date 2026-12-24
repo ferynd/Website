@@ -48,6 +48,7 @@ To keep one source of truth, do not duplicate or partially copy rules in docs; r
 - Static sub-sites under `/public` may include third-party scripts (Firebase, Chart.js). Prefer **pinned versions** and integrity attributes where feasible.
 - Avoid `innerHTML` with untrusted data in static apps. Use DOM APIs and escape user input before rendering.
 - Do not include untrusted external scripts/styles in production without review.
+- **Catalogue and static inventory (AR-07):** public Games/Tools/Trips lists derive from `app/lib/productManifest.ts`. CI fails if a catalogued route is missing, a retired/private route is listed, a public static `index.html` is uncatalogued, a static page lacks its recorded back link, or a static HTML/JS file interpolates untrusted fields into an HTML sink without `escapeHtml`. This is a guardrail, not a substitute for review.
 
 ## Data Minimization & Retention
 - Store only what is necessary for features (e.g., trip participants/emails, expenses, payments). 
