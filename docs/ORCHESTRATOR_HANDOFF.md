@@ -54,7 +54,7 @@ Contracts: [overview](nutrition/README.md), [workflow](nutrition/workflow.md), [
 
 As of 2026-12-24. Verify heads before relying on this section.
 
-Main is `0fc9ec2` (PR #273, AR-07 typed product manifest and static safety checks). AR-18 browser, authenticated, and concurrency harness work is in progress on a branch from that main. Catalog remains 597.
+Main is `0fc9ec2` (PR #273, AR-07 typed product manifest and static safety checks). AR-18 browser, authenticated, and concurrency harness is pushed on PR #274 from that main. Catalog remains 597.
 
 V5 is done: the #79 live beta validation passed every flow in the isolated project `jlb-calorietracker-beta`. #79 is archived. #82 source work merged as PR #261 (`27222c3`) and is archived; its rules deploy stays gated. Production was never contacted, and all shipped write flags stay false.
 
@@ -267,6 +267,7 @@ Append a row at each milestone (PR opened, review sent, review clean, merged). D
 | 2026-12-24 | AR-07 sink-scanner self-audit | #273 | `23b6d8e` | Self-audit after the Codex P2s: a regex after `if (...)` or `return` could hide a same-line sink, and `escapeHtml` wrapping a template was checked without the surrounding call. Coverage is now computed on original statement offsets, including interpolations inside escaped templates. Regression tests cover those cases plus mixed interpolations, module scripts, and sink text in strings or comments. Checks: lint, unit 2232, CalorieTracker 1269, ci:docs, ci:contract, build. | Owner-requested Codex re-review at the new head and green CI. Stop before merge. |
 | 2026-12-24 | AR-07 typed product manifest and static safety checks | #273 | `0fc9ec2` | Merged to main. Catalogues derive from `app/lib/productManifest.ts`. F-014/F-015/F-016 remain AR-17. | Archive AR-07 and start AR-18. |
 | 2026-12-24 | AR-18 browser, authenticated, and concurrency test harness | this PR | this branch's head | Implementation from main `0fc9ec2`. Playwright desktop/mobile, axe/keyboard/reduced-motion/no-JS, Auth-emulator multi-role workflows, two-context recipe concurrency, redacted traces, and blocking `browser-auth`/`concurrency` jobs. AR-07 archived after merge verification. | Codex review at the exact head and green CI. Stop before merge. |
+| 2026-12-24 | AR-18 browser harness PR opened | #274 | `a0ce88d` | Pushed Playwright desktop/mobile, axe/keyboard/reduced-motion/no-JS, Auth-emulator multi-role workflows, two-context recipe concurrency, redacted traces, and blocking `browser-auth`/`concurrency` jobs. Local checks: lint, docs/contract, unit 2237, CalorieTracker 1269, build, Playwright suites, smoke including Japan and CIFI 404. | Wait for CI, then Codex review at the exact head. Stop before merge. Do not post `@codex review` from cursor[bot]. |
 
 ## Logins and setup
 
