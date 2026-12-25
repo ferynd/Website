@@ -69,7 +69,7 @@ For “continue implementing fixes,” “continue audit remediation,” or “c
 - [p] **AR-19 Consolidate Vitest major and add a targeted coverage contract.** Findings F-007, rest of F-049. One Vitest major (or documented workspace) without breaking CalorieTracker's standalone package; coverage thresholds for security-critical/pure modules; risk-to-suite matrix from `contract.json`.
   - **Depends:** AR-06.
   - **Accept:** one Vitest major or documented workspace; coverage thresholds for security-critical/pure modules; matrix generated from `contract.json`.
-  > in progress — root Vitest upgraded to 4.1.6 to match CalorieTracker; targeted coverage thresholds and generated risk-to-suite matrix implemented.
+  > pushed — root Vitest upgraded to 4.1.6 to match CalorieTracker; targeted coverage thresholds and generated risk-to-suite matrix implemented; checks: lint, ci:docs, ci:contract, unit 2259 with coverage, CalorieTracker 1269 with coverage, api 43, rules 230, build; commit: `593e151`; PR: #275.
 
 - [ ] **AR-20 Privacy-safe observability, error boundaries, and readiness.** Findings F-047, app part of F-048. Error boundaries that show the release id; event taxonomy with tests for forbidden fields; readiness probe that never reveals secrets; alerts on smoke/route failure rate.
   - **Depends:** AR-01 (F-152).
