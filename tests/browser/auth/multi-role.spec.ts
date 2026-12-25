@@ -3,6 +3,7 @@ import {
   expectRecipeLibraryContains,
   expectRecipeLibraryOmits,
   expectRecipeListReady,
+  expectSignInRejected,
   expectTripListReady,
   signInWithForm,
 } from '../helpers/auth';
@@ -24,6 +25,7 @@ test.describe('auth-emulator multi-role workflows', () => {
     await page.getByLabel('Email').fill(PERSONAS.owner.email);
     await page.getByLabel('Password').fill('wrong-password');
     await page.getByRole('button', { name: 'Log In' }).click();
+    await expectSignInRejected(page);
     await expect(page.getByRole('heading', { name: 'Log in to Recipe Standardizer' })).toBeVisible();
   });
 

@@ -40,6 +40,36 @@ describe('playwright trace redaction', () => {
     expect(traceContainsSecrets('{"password":"Example-Pass-1!"}')).toBe(true);
     expect(traceContainsSecrets('{"idToken":"aaa.bbb.ccc"}')).toBe(true);
     expect(traceContainsSecrets('Cookie: session=secret-cookie')).toBe(true);
+    expect(traceContainsSecrets('{"text":"{\\"idToken\\":\\"aaa.bbb.ccc\\"}"}')).toBe(true);
+  });
+
+  it('redacts JSON-encoded request bodies inside network entries', () => {
+    const source = JSON.stringify({
+      type: 'resource-snapshot',
+      snapshot: {
+        request: {
+          postData: {
+            mimeType: 'application/json',
+            text: JSON.stringify({
+              email: 'owner@example.com',
+              password: 'Example-Pass-1!',
+              returnSecureToken: true,
+            }),
+          },
+        },
+        response: {
+          content: {
+            text: JSON.stringify({ idToken: 'aaa.bbb.cccdddd', refreshToken: 'rrr.sss.ttt' }),
+          },
+        },
+      },
+    });
+    const redacted = redactTraceText(source);
+    expect(redacted).not.toContain('Example-Pass-1!');
+    expect(redacted).not.toContain('aaa.bbb.cccdddd');
+    expect(redacted).not.toContain('rrr.sss.ttt');
+    expect(traceContainsSecrets(source)).toBe(true);
+    expect(traceContainsSecrets(redacted)).toBe(false);
   });
 
   it('redacts extensionless Playwright resource bodies inside a zip', () => {
@@ -99,6 +129,46 @@ describe('playwright trace redaction', () => {
         const body = zlib.gunzipSync(fs.readFileSync(path.join(extracted, 'resources', resourceName))).toString('utf8');
         expect(body).not.toContain('Example-Pass-1!');
         expect(body).not.toContain('rrr.sss.ttt');
+        expect(traceContainsSecrets(body)).toBe(false);
+      } finally {
+        fs.rmSync(extracted, { recursive: true, force: true });
+      }
+    } finally {
+      fs.rmSync(work, { recursive: true, force: true });
+      fs.rmSync(search, { recursive: true, force: true });
+    }
+  });
+
+  it('redacts nested JSON request bodies inside a zip network entry', () => {
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-trace-network-'));
+    const search = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-trace-network-search-'));
+    try {
+      fs.writeFileSync(
+        path.join(work, 'trace.network'),
+        `${JSON.stringify({
+          type: 'resource-snapshot',
+          snapshot: {
+            request: {
+              postData: {
+                mimeType: 'application/json',
+                text: JSON.stringify({ password: 'Example-Pass-1!', email: 'owner@example.com' }),
+              },
+            },
+            response: {
+              content: { text: JSON.stringify({ idToken: 'aaa.bbb.cccdddd' }) },
+            },
+          },
+        })}\n`,
+      );
+      const zipPath = path.join(search, 'trace.zip');
+      execFileSync('zip', ['-qr', zipPath, '.'], { cwd: work });
+      runRedact(search);
+      const extracted = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-trace-network-out-'));
+      try {
+        execFileSync('unzip', ['-qo', zipPath, '-d', extracted]);
+        const body = fs.readFileSync(path.join(extracted, 'trace.network'), 'utf8');
+        expect(body).not.toContain('Example-Pass-1!');
+        expect(body).not.toContain('aaa.bbb.cccdddd');
         expect(traceContainsSecrets(body)).toBe(false);
       } finally {
         fs.rmSync(extracted, { recursive: true, force: true });

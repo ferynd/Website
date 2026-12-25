@@ -1,6 +1,11 @@
 import { expect, type Page } from '@playwright/test';
 import { PERSONAS, type PersonaName } from './personas';
 
+export async function expectSignInRejected(page: Page): Promise<void> {
+  await expect(page.getByText(/Firebase:|auth\/|invalid-credential|wrong-password|INVALID_/i)).toBeVisible();
+  await expect(page.getByRole('button', { name: /Sign out|Log out/i })).toHaveCount(0);
+}
+
 export async function signInWithForm(page: Page, persona: PersonaName): Promise<void> {
   const user = PERSONAS[persona];
   const email = page.getByLabel('Email');
