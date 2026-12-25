@@ -41,6 +41,75 @@ describe('playwright trace redaction', () => {
     expect(traceContainsSecrets('{"idToken":"aaa.bbb.ccc"}')).toBe(true);
     expect(traceContainsSecrets('Cookie: session=secret-cookie')).toBe(true);
     expect(traceContainsSecrets('{"text":"{\\"idToken\\":\\"aaa.bbb.ccc\\"}"}')).toBe(true);
+    expect(traceContainsSecrets(JSON.stringify({
+      headers: [{ name: 'Cookie', value: 'session=secret-cookie' }],
+      cookies: [{ name: 'session', value: 'secret-cookie', path: '/', domain: '127.0.0.1' }],
+      postData: { params: [{ name: 'refresh_token', value: 'rrr.sss.ttt' }] },
+    }))).toBe(true);
+    expect(traceContainsSecrets('{"name":"Cookie","value":"session=secret-cookie"}')).toBe(true);
+  });
+
+  it('redacts HAR name/value cookie and form records', () => {
+    const source = JSON.stringify({
+      log: {
+        entries: [{
+          request: {
+            headers: [
+              { name: 'Cookie', value: 'session=secret-cookie' },
+              { name: 'Authorization', value: 'Bearer abc.def.ghiJKLmnop' },
+            ],
+            cookies: [{ name: 'session', value: 'secret-cookie', path: '/', domain: '127.0.0.1' }],
+            queryString: [{ name: 'apiKey', value: 'AIzaSyEXAMPLEPublicKeyValue123456' }],
+            formData: [{ name: 'idToken', value: 'aaa.bbb.cccdddd' }],
+            postData: {
+              mimeType: 'application/x-www-form-urlencoded',
+              params: [
+                { name: 'refresh_token', value: 'rrr.sss.ttt' },
+                { name: 'password', value: 'not-the-fixture-password' },
+              ],
+            },
+          },
+          response: {
+            headers: [{ name: 'Set-Cookie', value: 'session=secret-cookie; Path=/' }],
+            cookies: [{ name: 'session', value: 'secret-cookie' }],
+          },
+        }],
+      },
+    });
+    const redacted = redactTraceText(source);
+    expect(redacted).not.toContain('secret-cookie');
+    expect(redacted).not.toContain('abc.def.ghiJKLmnop');
+    expect(redacted).not.toContain('rrr.sss.ttt');
+    expect(redacted).not.toContain('not-the-fixture-password');
+    expect(redacted).not.toContain('AIzaSyEXAMPLEPublicKeyValue123456');
+    expect(redacted).not.toContain('aaa.bbb.cccdddd');
+    expect(traceContainsSecrets(source)).toBe(true);
+    expect(traceContainsSecrets(redacted)).toBe(false);
+  });
+
+  it('redacts nested HAR records, cookie maps, and header tuples', () => {
+    const nested = JSON.stringify({
+      requestHeaders: [['Cookie', 'session=secret-cookie']],
+      cookies: { session: 'secret-cookie' },
+      extraHTTPHeaders: [{ value: 'Bearer abc.def.ghiJKLmnop', name: 'Authorization' }],
+      formData: [{ name: 'password', value: 'not-the-fixture-password' }],
+    });
+    const source = `${JSON.stringify({ type: 'resource-snapshot', snapshot: { text: nested } })}\n${JSON.stringify({
+      type: 'resource-snapshot',
+      snapshot: {
+        request: {
+          headers: [{ name: 'Cookie', value: 'session=secret-cookie' }],
+          queryString: [{ name: 'refresh_token', value: 'rrr.sss.ttt' }],
+        },
+      },
+    })}\n`;
+    const redacted = redactTraceText(source);
+    expect(redacted).not.toContain('secret-cookie');
+    expect(redacted).not.toContain('abc.def.ghiJKLmnop');
+    expect(redacted).not.toContain('not-the-fixture-password');
+    expect(redacted).not.toContain('rrr.sss.ttt');
+    expect(traceContainsSecrets(source)).toBe(true);
+    expect(traceContainsSecrets(redacted)).toBe(false);
   });
 
   it('redacts JSON-encoded request bodies inside network entries', () => {
@@ -169,6 +238,50 @@ describe('playwright trace redaction', () => {
         const body = fs.readFileSync(path.join(extracted, 'trace.network'), 'utf8');
         expect(body).not.toContain('Example-Pass-1!');
         expect(body).not.toContain('aaa.bbb.cccdddd');
+        expect(traceContainsSecrets(body)).toBe(false);
+      } finally {
+        fs.rmSync(extracted, { recursive: true, force: true });
+      }
+    } finally {
+      fs.rmSync(work, { recursive: true, force: true });
+      fs.rmSync(search, { recursive: true, force: true });
+    }
+  });
+
+  it('redacts HAR name/value records inside a zip network entry', () => {
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-trace-har-'));
+    const search = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-trace-har-search-'));
+    try {
+      fs.writeFileSync(
+        path.join(work, 'trace.network'),
+        `${JSON.stringify({
+          type: 'resource-snapshot',
+          snapshot: {
+            request: {
+              headers: [{ name: 'Cookie', value: 'session=secret-cookie' }],
+              cookies: [{ name: 'session', value: 'secret-cookie', path: '/', domain: '127.0.0.1' }],
+              queryString: [{ name: 'apiKey', value: 'AIzaSyEXAMPLEPublicKeyValue123456' }],
+              postData: {
+                mimeType: 'application/x-www-form-urlencoded',
+                params: [{ name: 'refresh_token', value: 'rrr.sss.ttt' }],
+              },
+            },
+            response: {
+              headers: [{ name: 'Set-Cookie', value: 'session=secret-cookie; Path=/' }],
+            },
+          },
+        })}\n`,
+      );
+      const zipPath = path.join(search, 'trace.zip');
+      execFileSync('zip', ['-qr', zipPath, '.'], { cwd: work });
+      runRedact(search);
+      const extracted = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-trace-har-out-'));
+      try {
+        execFileSync('unzip', ['-qo', zipPath, '-d', extracted]);
+        const body = fs.readFileSync(path.join(extracted, 'trace.network'), 'utf8');
+        expect(body).not.toContain('secret-cookie');
+        expect(body).not.toContain('rrr.sss.ttt');
+        expect(body).not.toContain('AIzaSyEXAMPLEPublicKeyValue123456');
         expect(traceContainsSecrets(body)).toBe(false);
       } finally {
         fs.rmSync(extracted, { recursive: true, force: true });

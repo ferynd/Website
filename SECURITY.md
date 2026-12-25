@@ -55,7 +55,7 @@ To keep one source of truth, do not duplicate or partially copy rules in docs; r
 - If you add analytics or additional PII, document the fields and update this SECURITY.md.
 
 ## Browser test emulators (AR-18)
-Authenticated Playwright jobs use the Firebase Auth and Firestore emulators with synthetic `@example.com` personas and the already-public admin email fixture. Emulator wiring activates only when a test build sets `NEXT_PUBLIC_FIREBASE_EMULATORS=1` and the page is served from loopback. Production builds omit that flag. These tests do not query or write production Firebase.
+Authenticated Playwright jobs use the Firebase Auth and Firestore emulators with synthetic `@example.com` personas and the already-public admin email fixture. Emulator wiring activates only when a test build sets `NEXT_PUBLIC_FIREBASE_EMULATORS=1` and the page is served from loopback. Production builds omit that flag. These tests do not query or write production Firebase. Failure traces are redacted before upload, including nested JSON bodies and HAR name/value cookie or form records; uninspectable entries fail closed and skip the artifact upload.
 
 ## Known Limitations
 
