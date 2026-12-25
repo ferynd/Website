@@ -51,6 +51,12 @@ Do **not** require `deploy-smoke` on pull requests.
 2. Confirm `.github/ci/contract.json` already maps that path via exactly one **blocking** stage's `tests` regex (or extend the regex in the same PR). `.test.*` and registered `.spec.*` files are both subject to ownership and quarantine scanning.
 3. CalorieTracker tests must also be listed in `public/tools/CalorieTracker/package.json`'s `test` script.
 4. Root Vitest excludes CalorieTracker, `tests/rules`, and `tests/api` so each suite has one owner.
+5. Root and CalorieTracker both run Vitest 4. `npm test` in each package collects V8 coverage for the targeted modules in `.github/ci/contract.json` and fails if a threshold is missed.
+6. After changing stages, risks, or coverage targets, run `npm run ci:matrix` and commit the regenerated `docs/risk-to-suite-matrix.md`. `npm run ci:contract` fails if that file drifts, if a live product has no risk obligation, or if either package declares a different Vitest major.
+
+## Vitest, coverage, and the risk matrix
+
+Root `package.json` and `public/tools/CalorieTracker/package.json` both pin Vitest `4.1.6`. CalorieTracker stays a standalone package with its own lockfile and `npm test` script. That package now requires Node 20 or newer, matching Vitest 4. Coverage is targeted, not site-wide: token verification, sanitization, trace redaction, static safety, Trip Cost ledger/money math, the product manifest, and CalorieTracker pure calculation modules, including the shared `public/shared/nutrition/calculate.js` and `fit.js` files. Thresholds live in `contract.json` and are enforced by the blocking `unit-core` and `unit-calorie-tracker` jobs. The generated [risk-to-suite matrix](risk-to-suite-matrix.md) lists stages, tool obligations, and those thresholds.
 
 ## Flaky quarantine
 
@@ -95,6 +101,5 @@ Commit-SHA verification against the live Worker is blocked on F-152 (AR-01) and 
 
 ## Follow-ups
 
-- **AR-19** — single Vitest major + targeted coverage.
 - **AR-20** — privacy-safe observability, error boundaries, readiness.
 - **AR-17** — remaining static CSS, token, and form-control design-system work (F-014, F-015, F-016).

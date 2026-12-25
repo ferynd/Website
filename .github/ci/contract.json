@@ -116,5 +116,296 @@
       "tests": [],
       "source": "T27; AR-06"
     }
+  ],
+  "toolchain": {
+    "vitestMajor": 4
+  },
+  "coverage": {
+    "provider": "v8",
+    "targets": [
+      {
+        "suite": "unit-core",
+        "path": "app/lib/verifyFirebaseAuth.ts",
+        "statements": 90,
+        "branches": 80,
+        "functions": 100,
+        "lines": 90
+      },
+      {
+        "suite": "unit-core",
+        "path": "app/lib/productManifest.ts",
+        "statements": 80,
+        "branches": 75,
+        "functions": 90,
+        "lines": 90
+      },
+      {
+        "suite": "unit-core",
+        "path": "app/tools/transcriber/lib/sanitizeUpstreamError.ts",
+        "statements": 90,
+        "branches": 90,
+        "functions": 100,
+        "lines": 90
+      },
+      {
+        "suite": "unit-core",
+        "path": "scripts/ci/lib/trace-redact.mjs",
+        "statements": 85,
+        "branches": 85,
+        "functions": 100,
+        "lines": 90
+      },
+      {
+        "suite": "unit-core",
+        "path": "scripts/ci/lib/static-safety.mjs",
+        "statements": 70,
+        "branches": 70,
+        "functions": 100,
+        "lines": 75
+      },
+      {
+        "suite": "unit-core",
+        "path": "app/tools/trip-cost/utils/ledger.ts",
+        "statements": 95,
+        "branches": 85,
+        "functions": 100,
+        "lines": 95
+      },
+      {
+        "suite": "unit-core",
+        "path": "app/tools/trip-cost/utils/money.ts",
+        "statements": 95,
+        "branches": 90,
+        "functions": 100,
+        "lines": 95
+      },
+      {
+        "suite": "unit-calorie-tracker",
+        "path": "public/shared/nutrition/calculate.js",
+        "statements": 90,
+        "branches": 80,
+        "functions": 100,
+        "lines": 95
+      },
+      {
+        "suite": "unit-calorie-tracker",
+        "path": "public/shared/nutrition/fit.js",
+        "statements": 80,
+        "branches": 70,
+        "functions": 90,
+        "lines": 85
+      },
+      {
+        "suite": "unit-calorie-tracker",
+        "path": "public/tools/CalorieTracker/analysis/engine.js",
+        "statements": 80,
+        "branches": 60,
+        "functions": 85,
+        "lines": 80
+      },
+      {
+        "suite": "unit-calorie-tracker",
+        "path": "public/tools/CalorieTracker/analysis/weightParser.js",
+        "statements": 90,
+        "branches": 85,
+        "functions": 100,
+        "lines": 95
+      },
+      {
+        "suite": "unit-calorie-tracker",
+        "path": "public/tools/CalorieTracker/targets/targetEngine.js",
+        "statements": 90,
+        "branches": 80,
+        "functions": 100,
+        "lines": 95
+      },
+      {
+        "suite": "unit-calorie-tracker",
+        "path": "public/tools/CalorieTracker/exercise/met.js",
+        "statements": 95,
+        "branches": 85,
+        "functions": 100,
+        "lines": 95
+      }
+    ]
+  },
+  "risks": [
+    {
+      "id": "site-shell",
+      "tool": "style-guide",
+      "risk": "Public catalogue, inventory, and static safety",
+      "suites": [
+        "docs-manifest",
+        "browser-public",
+        "lint"
+      ]
+    },
+    {
+      "id": "noir-detective-idea",
+      "tool": "noir-detective-idea",
+      "risk": "Public static game route and back link",
+      "suites": [
+        "docs-manifest",
+        "browser-public"
+      ]
+    },
+    {
+      "id": "emeril-a-world-divided",
+      "tool": "emeril-a-world-divided",
+      "risk": "Public static game route and back link",
+      "suites": [
+        "docs-manifest",
+        "browser-public"
+      ]
+    },
+    {
+      "id": "transcriber",
+      "tool": "transcriber",
+      "risk": "Admin token verification, error redaction, and private transcription APIs",
+      "suites": [
+        "unit-core",
+        "api-contract",
+        "browser-auth"
+      ]
+    },
+    {
+      "id": "shows",
+      "tool": "shows",
+      "risk": "Signed-in shared watchlist and AI route contracts",
+      "suites": [
+        "unit-core",
+        "api-contract",
+        "rules-emulator",
+        "browser-auth"
+      ]
+    },
+    {
+      "id": "conflict-tracker",
+      "tool": "conflict-tracker",
+      "risk": "Shared reflections, reveal timing, and membership rules",
+      "suites": [
+        "unit-core",
+        "rules-emulator",
+        "browser-auth",
+        "concurrency"
+      ]
+    },
+    {
+      "id": "trip-planner",
+      "tool": "trip-planner",
+      "risk": "Shared itinerary persistence and scheduling",
+      "suites": [
+        "unit-core",
+        "rules-emulator",
+        "browser-auth"
+      ]
+    },
+    {
+      "id": "date-night",
+      "tool": "date-night",
+      "risk": "Shared date-night pool, roller math, and membership",
+      "suites": [
+        "unit-core",
+        "rules-emulator",
+        "browser-auth"
+      ]
+    },
+    {
+      "id": "trip-cost",
+      "tool": "trip-cost",
+      "risk": "Cents-exact ledger, settlement conservation, and participant ownership",
+      "suites": [
+        "unit-core",
+        "rules-emulator",
+        "browser-auth",
+        "concurrency"
+      ]
+    },
+    {
+      "id": "recipe-standardizer",
+      "tool": "recipe-standardizer",
+      "risk": "Account recipe schema, scaling, and revision-safe saves",
+      "suites": [
+        "unit-core",
+        "rules-emulator",
+        "browser-auth",
+        "concurrency"
+      ]
+    },
+    {
+      "id": "calorie-tracker",
+      "tool": "calorie-tracker",
+      "risk": "Account nutrition logs and pure calculation modules",
+      "suites": [
+        "unit-calorie-tracker",
+        "rules-emulator",
+        "browser-auth"
+      ]
+    },
+    {
+      "id": "social-security-guide",
+      "tool": "social-security-guide",
+      "risk": "Public static guide safety and catalogue listing",
+      "suites": [
+        "docs-manifest",
+        "browser-public"
+      ]
+    },
+    {
+      "id": "social-security-calculator",
+      "tool": "social-security-calculator",
+      "risk": "Public static calculator safety and catalogue listing",
+      "suites": [
+        "docs-manifest",
+        "browser-public"
+      ]
+    },
+    {
+      "id": "chicago-trip",
+      "tool": "chicago-trip",
+      "risk": "Archived public trip retrospective",
+      "suites": [
+        "docs-manifest",
+        "browser-public"
+      ]
+    },
+    {
+      "id": "firebase-token-verification",
+      "tool": "transcriber",
+      "risk": "Firebase ID token signature, audience, issuer, and admin email gate",
+      "suites": [
+        "unit-core",
+        "api-contract"
+      ]
+    },
+    {
+      "id": "trace-redaction",
+      "tool": "ci",
+      "risk": "Playwright trace secrets stay redacted before artifact upload",
+      "suites": [
+        "unit-core",
+        "browser-public",
+        "browser-auth",
+        "concurrency"
+      ]
+    },
+    {
+      "id": "static-safety",
+      "tool": "ci",
+      "risk": "Static HTML sinks render untrusted values as text",
+      "suites": [
+        "unit-core",
+        "docs-manifest"
+      ]
+    },
+    {
+      "id": "product-manifest",
+      "tool": "ci",
+      "risk": "Catalogues and inventory derive from one typed manifest",
+      "suites": [
+        "unit-core",
+        "docs-manifest"
+      ]
+    }
   ]
 }

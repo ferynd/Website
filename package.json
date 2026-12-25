@@ -11,7 +11,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "vitest run",
+    "test": "vitest run --coverage",
     "test:rules": "node --require ./scripts/emulator-proxy.cjs ./node_modules/firebase-tools/lib/bin/firebase.js emulators:exec --config firebase.rules-test.json --project demo-website-rules-test --only firestore,storage \"vitest run --config vitest.rules.config.ts\"",
     "cf:build": "opennextjs-cloudflare build --dangerouslyUseUnsupportedNextVersion",
     "cf:preview": "opennextjs-cloudflare build --dangerouslyUseUnsupportedNextVersion && opennextjs-cloudflare preview",
@@ -19,6 +19,7 @@
     "transcriber:eval": "vite-node scripts/transcriberEval.ts --",
     "test:api": "vitest run --config vitest.api.config.ts",
     "ci:contract": "node scripts/ci/check-contract.mjs",
+    "ci:matrix": "node scripts/ci/generate-risk-matrix.mjs",
     "ci:docs": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ci/check-docs-manifest.mjs",
     "ci:smoke": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ci/http-smoke.mjs",
     "test:browser-public": "node scripts/ci/run-playwright.mjs --suite public",
@@ -55,8 +56,9 @@
     "postcss": "^8.4.35",
     "tailwindcss": "^3.4.1",
     "typescript": "5.9.3",
-    "vite-node": "^2.1.9",
-    "vitest": "^2.1.9",
+    "vite-node": "^3.2.4",
+    "vitest": "4.1.6",
+    "@vitest/coverage-v8": "4.1.6",
     "wrangler": "4.107.0"
   }
 }
