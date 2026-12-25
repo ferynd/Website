@@ -6,7 +6,7 @@ import {
   assertSucceeds,
   initializeTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { setDoc, doc, getDoc, runTransaction } from 'firebase/firestore';
+import { setDoc, doc, getDoc, getDocs, collection, query, where, runTransaction } from 'firebase/firestore';
 
 // Foundational Firestore rules coverage for AR-02 (F-137/F-041 admin
 // identity, F-138 legacy wildcard, and a baseline default-deny/ownership
@@ -184,6 +184,28 @@ describe('per-namespace participant/non-participant smoke matrix', () => {
     const outsider = testEnv.authenticatedContext('outsider-uid', { email_verified: true });
     await assertSucceeds(getDoc(doc(participant.firestore(), 'artifacts/trip-cost/trips/trip1')));
     await assertFails(getDoc(doc(outsider.firestore(), 'artifacts/trip-cost/trips/trip1')));
+  });
+
+  it('Trip Cost: participant list query succeeds and outsider list stays empty', async () => {
+    await testEnv.withSecurityRulesDisabled(async (adminCtx) => {
+      await setDoc(doc(adminCtx.firestore(), 'artifacts/trip-cost/trips/trip1'), {
+        participantIds: ['participant-uid'],
+        createdAt: new Date(),
+      });
+    });
+    const participant = testEnv.authenticatedContext('participant-uid', { email_verified: true });
+    const outsider = testEnv.authenticatedContext('outsider-uid', { email_verified: true });
+    const participantSnap = await assertSucceeds(getDocs(query(
+      collection(participant.firestore(), 'artifacts/trip-cost/trips'),
+      where('participantIds', 'array-contains', 'participant-uid'),
+    )));
+    const outsiderSnap = await assertSucceeds(getDocs(query(
+      collection(outsider.firestore(), 'artifacts/trip-cost/trips'),
+      where('participantIds', 'array-contains', 'outsider-uid'),
+    )));
+    if (participantSnap.size !== 1) throw new Error(`expected participant trip, got ${participantSnap.size}`);
+    if (outsiderSnap.size !== 0) throw new Error(`expected empty outsider list, got ${outsiderSnap.size}`);
+    await assertFails(getDocs(collection(outsider.firestore(), 'artifacts/trip-cost/trips')));
   });
 
   it('Trip Planner: participant can read their planner, non-participant cannot', async () => {

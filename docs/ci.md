@@ -75,7 +75,7 @@ Rules: owner, real issue URL, expiry ≤ 30 days after `added`. `.only`, Vitest 
 
 ## Artifacts and privacy
 
-CI uploads **no** artifacts except redacted Playwright traces on failure (`redacted-playwright-traces-public`, `redacted-playwright-traces-auth`, or `redacted-playwright-traces-concurrency` from `test-results`). Screenshots and videos stay off. Scripts print method/path/status/check name only — never bodies, tokens, or user content. Fixtures must be synthetic (`example.com`, `FAKE`/`EXAMPLE` key shapes). Trace redaction strips the synthetic password and token-shaped strings before any upload.
+CI uploads **no** artifacts except redacted Playwright traces on failure (`redacted-playwright-traces-public`, `redacted-playwright-traces-auth`, or `redacted-playwright-traces-concurrency` from `test-results`). Screenshots and videos stay off. Scripts print method/path/status/check name only — never bodies, tokens, or user content. Fixtures must be synthetic (`example.com`, `FAKE`/`EXAMPLE` key shapes). Trace redaction inspects trace entries by content, including extensionless and gzip-compressed Playwright `resources/<sha1>` bodies. It strips passwords, ID/refresh/access tokens, Authorization and cookie headers, and API keys from JSON and form bodies. If an entry cannot be inspected safely, or a secret remains after redaction, the script exits non-zero and CI skips the artifact upload.
 
 ## Sensitive allowlist
 

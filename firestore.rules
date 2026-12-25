@@ -510,7 +510,9 @@ service cloud.firestore {
     }
 
     match /artifacts/trip-cost/trips/{tripId} {
-      allow read: if isAdmin() || isTripCostParticipant(tripId);
+      // List queries cannot prove a get()-based participant check. Reading
+      // participantIds from resource keeps get and list authorization aligned.
+      allow read: if isAdmin() || (isSignedIn() && request.auth.uid in resource.data.participantIds);
       allow create, delete: if isAdmin();
       allow update: if isAdmin() || (isTripCostParticipant(tripId) && allowedTripCostTopLevelUpdate());
     }

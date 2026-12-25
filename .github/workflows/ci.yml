@@ -190,10 +190,11 @@ jobs:
           PLAYWRIGHT_BASE_URL: http://127.0.0.1:3100
         run: npx playwright test tests/browser/public
       - name: Redact Playwright traces
+        id: redact-traces
         if: always()
         run: node scripts/ci/redact-playwright-traces.mjs test-results
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: failure()
+        if: failure() && steps.redact-traces.outcome == 'success'
         with:
           name: redacted-playwright-traces-public
           path: test-results
@@ -235,10 +236,11 @@ jobs:
       - run: NEXT_PUBLIC_FIREBASE_EMULATORS=1 npm run build
       - run: NEXT_PUBLIC_FIREBASE_EMULATORS=1 npm run test:browser-auth
       - name: Redact Playwright traces
+        id: redact-traces
         if: always()
         run: node scripts/ci/redact-playwright-traces.mjs test-results
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: failure()
+        if: failure() && steps.redact-traces.outcome == 'success'
         with:
           name: redacted-playwright-traces-auth
           path: test-results
@@ -271,10 +273,11 @@ jobs:
       - run: NEXT_PUBLIC_FIREBASE_EMULATORS=1 npm run build
       - run: NEXT_PUBLIC_FIREBASE_EMULATORS=1 npm run test:concurrency
       - name: Redact Playwright traces
+        id: redact-traces
         if: always()
         run: node scripts/ci/redact-playwright-traces.mjs test-results
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: failure()
+        if: failure() && steps.redact-traces.outcome == 'success'
         with:
           name: redacted-playwright-traces-concurrency
           path: test-results

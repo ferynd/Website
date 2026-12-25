@@ -24,11 +24,11 @@ function waitForExit(child) {
   });
 }
 
-async function waitForHttp(url, attempts = 90) {
+async function waitForHttp(url, attempts = 90, ready = (response) => response.ok || response.status === 404) {
   for (let i = 0; i < attempts; i++) {
     try {
       const response = await fetch(url);
-      if (response.ok || response.status === 404) return;
+      if (ready(response)) return;
     } catch { /* retry */ }
     await delay(1000);
   }
@@ -36,8 +36,20 @@ async function waitForHttp(url, attempts = 90) {
 }
 
 async function waitForEmulators() {
-  await waitForHttp('http://127.0.0.1:9099/');
-  await waitForHttp('http://127.0.0.1:8081/');
+  await waitForHttp('http://127.0.0.1:9099/', 90, (response) => response.ok);
+  await waitForHttp('http://127.0.0.1:8081/', 90, (response) => response.ok);
+}
+
+async function waitForPortFree(port, attempts = 30) {
+  for (let i = 0; i < attempts; i++) {
+    try {
+      await fetch(`http://127.0.0.1:${port}/`);
+    } catch {
+      return;
+    }
+    await delay(500);
+  }
+  throw new Error(`port ${port} is still in use`);
 }
 
 function stopAll() {
@@ -55,12 +67,24 @@ try {
     if (process.env.NEXT_PUBLIC_FIREBASE_EMULATORS !== '1') {
       throw new Error('auth/concurrency suites require NEXT_PUBLIC_FIREBASE_EMULATORS=1 in the built app');
     }
+    await waitForPortFree(9099);
+    await waitForPortFree(8081);
     run('node', ['--require', './scripts/emulator-proxy.cjs', './node_modules/firebase-tools/lib/bin/firebase.js',
       'emulators:start', '--config', 'firebase.browser-test.json', '--project', 'demo-website-browser-test',
       '--only', 'auth,firestore,storage'], { env: { ...process.env, FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099' } });
     await waitForEmulators();
-    const seed = spawn('npx', ['vite-node', 'scripts/ci/seed-browser-personas.mjs'], { stdio: 'inherit' });
-    await waitForExit(seed);
+    let seeded = false;
+    for (let attempt = 0; attempt < 5 && !seeded; attempt++) {
+      const seed = spawn('npx', ['vite-node', 'scripts/ci/seed-browser-personas.mjs'], { stdio: 'inherit' });
+      try {
+        await waitForExit(seed);
+        seeded = true;
+      } catch (error) {
+        if (attempt === 4) throw error;
+        await delay(1000);
+        await waitForEmulators();
+      }
+    }
   }
 
   if (!process.env.PLAYWRIGHT_SKIP_SERVER) {

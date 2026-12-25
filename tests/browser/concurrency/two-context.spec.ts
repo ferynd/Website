@@ -1,19 +1,27 @@
 import { expect, test, type Page } from '@playwright/test';
-import { signInWithForm } from '../helpers/auth';
+import {
+  expectRecipeLibraryContains,
+  expectRecipeLibraryOmits,
+  expectRecipeListReady,
+  signInWithForm,
+} from '../helpers/auth';
 import { recipeJson } from '../helpers/recipe';
 
 async function importAndSave(page: Page, name: string): Promise<void> {
   await page.goto('/tools/recipe-standardizer');
   await signInWithForm(page, 'owner');
+  await expectRecipeListReady(page);
   await page.getByLabel('Paste recipe JSON').fill(recipeJson(name));
   await page.getByRole('button', { name: 'Import recipe' }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText(`Saved “${name}”.`)).toBeVisible();
+  await expectRecipeLibraryContains(page, name);
 }
 
 async function openSavedRecipe(page: Page, name: string): Promise<void> {
   await page.goto('/tools/recipe-standardizer');
   await signInWithForm(page, 'owner');
+  await expectRecipeLibraryContains(page, name);
   await page.getByRole('listitem').filter({ hasText: name }).getByRole('button', { name: 'Open' }).click();
   await expect(page.getByLabel('Recipe name')).toHaveValue(name);
 }
@@ -31,6 +39,7 @@ test.describe('two-context concurrency', () => {
       importAndSave(pageB, nameB),
     ]);
     await pageA.reload();
+    await expectRecipeListReady(pageA);
     await expect(pageA.getByText(nameA)).toBeVisible();
     await expect(pageA.getByText(nameB)).toBeVisible();
     await first.close();
@@ -65,8 +74,8 @@ test.describe('two-context concurrency', () => {
 
     await pageA.reload();
     await signInWithForm(pageA, 'owner');
-    await expect(pageA.getByText(`${original} A`)).toBeVisible();
-    await expect(pageA.getByText(`${original} B`)).toHaveCount(0);
+    await expectRecipeLibraryContains(pageA, `${original} A`);
+    await expectRecipeLibraryOmits(pageA, `${original} B`);
     await first.close();
     await second.close();
   });
@@ -78,9 +87,11 @@ test.describe('two-context concurrency', () => {
     const outsiderPage = await outsider.newPage();
     const name = `Private Concurrent ${Date.now()}`;
     await importAndSave(ownerPage, name);
+    await expectRecipeLibraryContains(ownerPage, name);
     await outsiderPage.goto('/tools/recipe-standardizer');
     await signInWithForm(outsiderPage, 'outsider');
-    await expect(outsiderPage.getByText(name)).toHaveCount(0);
+    await expect(outsiderPage.getByText('No saved recipes yet')).toBeVisible();
+    await expectRecipeLibraryOmits(outsiderPage, name);
     await owner.close();
     await outsider.close();
   });

@@ -1,5 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { signInWithForm } from '../helpers/auth';
+import {
+  expectRecipeLibraryContains,
+  expectRecipeLibraryOmits,
+  expectRecipeListReady,
+  expectTripListReady,
+  signInWithForm,
+} from '../helpers/auth';
 import { PERSONAS } from '../helpers/personas';
 import { recipeJson } from '../helpers/recipe';
 
@@ -24,7 +30,7 @@ test.describe('auth-emulator multi-role workflows', () => {
   test('ordinary verified user can open Recipe Standardizer and sign out', async ({ page }) => {
     await page.goto('/tools/recipe-standardizer');
     await signInWithForm(page, 'owner');
-    await expect(page.getByRole('heading', { name: 'Recipe Standardizer' })).toBeVisible();
+    await expectRecipeListReady(page);
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page.getByRole('heading', { name: 'Log in to Recipe Standardizer' })).toBeVisible();
   });
@@ -32,7 +38,7 @@ test.describe('auth-emulator multi-role workflows', () => {
   test('unverified user can sign in to an ordinary tool', async ({ page }) => {
     await page.goto('/tools/recipe-standardizer');
     await signInWithForm(page, 'unverified');
-    await expect(page.getByRole('heading', { name: 'Recipe Standardizer' })).toBeVisible();
+    await expectRecipeListReady(page);
   });
 
   test('non-admin is blocked from Transcriber while the admin persona is allowed', async ({ page }) => {
@@ -42,6 +48,7 @@ test.describe('auth-emulator multi-role workflows', () => {
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page.getByLabel('Email')).toBeVisible();
     await signInWithForm(page, 'admin');
+    await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
     await expect(page.getByText('This tool is private and restricted to the site owner.')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: /Transcriber/i })).toBeVisible();
   });
@@ -49,9 +56,8 @@ test.describe('auth-emulator multi-role workflows', () => {
   test('admin can create a Trip Cost trip; an outsider cannot see it', async ({ page, browser }) => {
     await page.goto('/tools/trip-cost');
     await signInWithForm(page, 'admin');
-    await expect(page.getByRole('heading', { name: 'Trip Cost Calculator' })).toBeVisible();
+    await expectTripListReady(page);
     await expect(page.getByText('Admin')).toBeVisible();
-    await expect(page.getByText('Could not load your trips.')).toHaveCount(0);
     const tripName = `Harness Trip ${Date.now()}`;
     await page.getByLabel('Trip name').fill(tripName);
     await page.getByRole('button', { name: 'Create Trip' }).click();
@@ -61,7 +67,8 @@ test.describe('auth-emulator multi-role workflows', () => {
     const outsiderPage = await outsider.newPage();
     await outsiderPage.goto('/tools/trip-cost');
     await signInWithForm(outsiderPage, 'outsider');
-    await expect(outsiderPage.getByRole('heading', { name: 'Trip Cost Calculator' })).toBeVisible();
+    await expectTripListReady(outsiderPage);
+    await expect(outsiderPage.getByText('No trips available. Ask an admin to add you to a trip.')).toBeVisible();
     await expect(outsiderPage.getByRole('heading', { name: tripName })).toHaveCount(0);
     await outsider.close();
   });
@@ -70,16 +77,19 @@ test.describe('auth-emulator multi-role workflows', () => {
     const recipeName = `Owner Cookies ${Date.now()}`;
     await page.goto('/tools/recipe-standardizer');
     await signInWithForm(page, 'owner');
+    await expectRecipeListReady(page);
     await page.getByLabel('Paste recipe JSON').fill(recipeJson(recipeName));
     await page.getByRole('button', { name: 'Import recipe' }).click();
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText(`Saved “${recipeName}”.`)).toBeVisible();
+    await expectRecipeLibraryContains(page, recipeName);
 
     const other = await browser.newContext();
     const otherPage = await other.newPage();
     await otherPage.goto('/tools/recipe-standardizer');
     await signInWithForm(otherPage, 'member');
-    await expect(otherPage.getByText(recipeName)).toHaveCount(0);
+    await expect(otherPage.getByText('No saved recipes yet')).toBeVisible();
+    await expectRecipeLibraryOmits(otherPage, recipeName);
     await other.close();
   });
 
