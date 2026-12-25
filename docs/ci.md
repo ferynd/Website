@@ -99,7 +99,7 @@ gh workflow run deploy-smoke.yml -f target=production
 
 Deployed smoke reads the live commit from `GET /api/ready` (or `X-Release-SHA`) and compares it with `SMOKE_EXPECTED_SHA` / `GITHUB_SHA` when both values are known. If the live or expected SHA cannot be known, smoke prints `SKIP` and does not fail. See [docs/environments.md](environments.md).
 
-Smoke also probes `/api/ready` and fails if the payload includes secrets or extra fields. Public catalogue route probes feed `ROUTE_FAILURE_RATE`; any failed route fails the workflow. A failed `deploy-smoke` run is the repository alert for smoke failure and route failure rate (GitHub Actions check plus the `smoke-failure` / `route-failure-rate` annotations). No third-party telemetry vendor or outbound alert destination is configured.
+Smoke also probes `/api/ready` and fails if the payload includes secrets or extra fields. Public catalogue route probes feed `ROUTE_FAILURE_RATE`; any failed route fails the workflow. A failed `deploy-smoke` run is the repository alert for smoke failure (GitHub Actions check plus the `smoke-failure` annotation). The `route-failure-rate` annotation is emitted only when smoke printed `ALERT route-failure-rate`, so a SHA mismatch or setup failure does not claim a route-rate breach. No third-party telemetry vendor or outbound alert destination is configured.
 
 ## Follow-ups
 

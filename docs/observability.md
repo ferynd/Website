@@ -30,7 +30,7 @@ Allowed fields only:
 Repository-defined alerts use GitHub Actions failure signaling:
 
 - **Smoke failure:** `.github/workflows/deploy-smoke.yml` fails when public smoke checks fail. The workflow then emits a `smoke-failure` error annotation.
-- **Route failure rate:** the same smoke run counts public catalogue route probes. Any failed route makes `ROUTE_FAILURE_RATE` non-zero, prints `ALERT route-failure-rate`, and fails the workflow. The threshold is zero failed public routes.
+- **Route failure rate:** the same smoke run counts public catalogue route probes. Any failed route makes `ROUTE_FAILURE_RATE` non-zero, prints `ALERT route-failure-rate`, and fails the workflow. The workflow emits the `route-failure-rate` annotation only when that alert line is present, so a SHA mismatch or setup failure does not claim a route-rate breach. The threshold is zero failed public routes.
 
 GitHub surfaces those failed workflow runs through the repository's existing Actions checks and notification settings. This change does not add Slack, email, PagerDuty, or other outbound alert hooks.
 
