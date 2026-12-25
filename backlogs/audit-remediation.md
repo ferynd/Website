@@ -66,14 +66,10 @@ For “continue implementing fixes,” “continue audit remediation,” or “c
 
 ## WAVE 1 — Delivery and regression infrastructure
 
-- [p] **AR-18 Browser, authenticated, and concurrency test harness.** Findings F-044, F-045, browser part of F-046; T27 jobs 5 (full), 6 and 7. Playwright desktop/mobile, axe on public routes, keyboard/reduced-motion/no-JS, Auth-emulator multi-role workflows, two-context concurrency, redacted traces only; move `browser-auth` and `concurrency` from pending to blocking in `.github/ci/contract.json`.
-  - **Depends:** AR-06. **Evidence:** T27.
-  - **Accept:** Playwright projects pass; no critical/serious axe on selected public routes; keyboard/reduced-motion/no-JS checks; multi-role Auth-emulator workflows; two-context concurrency scenarios; redacted traces are the only artifacts; `browser-auth` and `concurrency` are blocking CI jobs.
-  > needs follow-up — Codex P2 on `7ee674c`: snake-case `id_token` in token-refresh bodies survived redaction. Structured keys, form patterns, and the leftover-secret detector now cover `id_token`; commit: `9336ebd`; PR: #274. Checks: lint, ci:docs, ci:contract, unit 2247, CalorieTracker 1269, rules 230, build, public/auth/concurrency Playwright, local smoke including Japan and CIFI 404. Residual: axe selected routes `/`, `/games`, `/tools` (remaining contrast stays AR-17); `/tools` no-JS asserts catalogue HTML because the loading shell needs JS; Transcriber suite covers the UI role gate only because emulator ID tokens are not accepted by Google JWKS verification. Trip Cost source rules now allow the member list query; production rules are not deployed.
-
-- [ ] **AR-19 Consolidate Vitest major and add a targeted coverage contract.** Findings F-007, rest of F-049. One Vitest major (or documented workspace) without breaking CalorieTracker's standalone package; coverage thresholds for security-critical/pure modules; risk-to-suite matrix from `contract.json`.
+- [p] **AR-19 Consolidate Vitest major and add a targeted coverage contract.** Findings F-007, rest of F-049. One Vitest major (or documented workspace) without breaking CalorieTracker's standalone package; coverage thresholds for security-critical/pure modules; risk-to-suite matrix from `contract.json`.
   - **Depends:** AR-06.
   - **Accept:** one Vitest major or documented workspace; coverage thresholds for security-critical/pure modules; matrix generated from `contract.json`.
+  > pushed — root Vitest upgraded to 4.1.6 to match CalorieTracker; targeted coverage thresholds and generated risk-to-suite matrix implemented; checks: lint, ci:docs, ci:contract, unit 2259 with coverage, CalorieTracker 1269 with coverage, api 43, rules 230, build; commit: `593e151`; PR: #275.
 
 - [ ] **AR-20 Privacy-safe observability, error boundaries, and readiness.** Findings F-047, app part of F-048. Error boundaries that show the release id; event taxonomy with tests for forbidden fields; readiness probe that never reveals secrets; alerts on smoke/route failure rate.
   - **Depends:** AR-01 (F-152).
@@ -114,11 +110,6 @@ For “continue implementing fixes,” “continue audit remediation,” or “c
 - [ ] **AR-14 Protect Nutrition Tracker date, identity, historical values, and concurrent logs.** Findings F-098–F-106. Bind delayed saves to captured date/user, use collision-safe food identity/rename, support guest upgrade, preserve exact historical exercise, add revision-safe daily writes, and correct precision/timezone/CSV handling.
   - **Depends:** AR-06; AR-08 where identity migration applies.
   - **Accept:** multi-tab/date-boundary/upgrade/rename tests show no silent loss or cross-date write; exports are spreadsheet-safe.
-
-- [p] **AR-15 Correct CIFI projection anchoring and declining-curve solving.** Findings F-050, F-052 and supporting estimator findings.
-  - **Depends:** none.
-  - **Accept:** current observed rate anchors projections; declining/log/zero/negative/outlier fixtures behave mathematically and surface uncertainty.
-  > pushed — James confirmed the CIFI Research Estimator is unused. This change removes the tool from the website and retires the projection work as obsolete; checks: lint, unit 2215, CalorieTracker 1233, api 43, rules 229, contract/docs, build, cf:build, local smoke including CIFI 404; commit: `2a70d84`; PR: #267. Archive after merge.
 
 - [ ] **AR-16 Close remaining Recipe integration/correctness findings during the feature rollout.** Findings F-093, F-096, F-097, F-141, F-143. Coordinate with `backlogs/recipe-standardizer.md`; do not create competing PRs.
   - **Depends:** selected Recipe phases and AR-08 namespace plan.

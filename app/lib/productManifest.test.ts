@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   PRODUCT_MANIFEST,
+  accessLabel,
   assertProductManifest,
   catalogueHrefs,
   catalogueItems,
   inventoryMarkdown,
+  lifecycleLabel,
+  liveManifestItems,
   parseProductManifest,
+  persistenceLabel,
   retiredManifestItems,
   routeFileCandidates,
 } from './productManifest';
@@ -24,6 +28,13 @@ describe('product manifest schema', () => {
       ...PRODUCT_MANIFEST.find((item) => item.id === 'japan-operational-itinerary'),
       catalogue: true,
     }])).toThrow(/cannot be catalogued/);
+    expect(() => parseProductManifest('nope')).toThrow(/expected an array/);
+    expect(() => parseProductManifest([null])).toThrow(/not an object/);
+    const live = { ...PRODUCT_MANIFEST[0] };
+    expect(() => parseProductManifest([{ ...live, id: 'dup' }, { ...live, id: 'dup', route: '/games/other/index.html' }])).toThrow(/duplicate id/);
+    expect(() => parseProductManifest([{ ...live, route: 'games/example' }])).toThrow(/invalid route/);
+    expect(() => parseProductManifest([{ ...live, route: '/games/../secret' }])).toThrow(/escapes the site/);
+    expect(() => parseProductManifest([{ ...live, lifecycle: 'retired', archiveStatus: 'live', catalogue: false }])).toThrow(/archiveStatus is not removed/);
   });
 });
 
@@ -55,6 +66,23 @@ describe('catalogue derivation', () => {
     expect(markdown).toContain('| japan-operational-itinerary |');
     expect(markdown).toContain('| no |');
     expect(markdown).not.toMatch(/japan-operational-itinerary \|.*\| yes \|/);
+  });
+
+  it('labels access, persistence, and lifecycle for live and retired items', () => {
+    expect(accessLabel('admin')).toBe('Admin only');
+    expect(accessLabel('sign-in')).toBe('Sign-in');
+    expect(accessLabel('private')).toBe('Private');
+    expect(accessLabel('public')).toBe('Public');
+    expect(persistenceLabel('shared')).toBe('Shared group');
+    expect(persistenceLabel('account')).toBe('Account');
+    expect(persistenceLabel('local')).toBe('Local');
+    expect(persistenceLabel('none')).toBe('No saved data');
+    expect(lifecycleLabel('archived')).toBe('Retrospective');
+    expect(lifecycleLabel('beta')).toBe('Beta');
+    expect(lifecycleLabel('retired')).toBe('Retired');
+    expect(lifecycleLabel('active')).toBe('Active');
+    expect(liveManifestItems().every((item) => item.lifecycle !== 'retired')).toBe(true);
+    expect(routeFileCandidates('/')).toEqual(['app/page.tsx']);
   });
 });
 
