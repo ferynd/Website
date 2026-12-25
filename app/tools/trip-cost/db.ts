@@ -1,6 +1,5 @@
 'use client';
 
-import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import {
   getFirestore,
@@ -9,12 +8,12 @@ import {
   CollectionReference,
   DocumentReference,
 } from 'firebase/firestore';
-import { firebaseConfig } from './firebaseConfig';
+import { getSharedFirebaseApp } from '@/app/lib/firebaseApp';
 
 export const APP_COLLECTION = 'artifacts';
 export const APP_ID = 'trip-cost';
 
-const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+const app = getSharedFirebaseApp();
 
 export const auth = getAuth(app);
 export const db = getFirestore(app);

@@ -1168,6 +1168,7 @@ export default function RecipeWorkspace() {
               recipes={savedRecipes}
               currentId={currentId}
               listError={listError}
+              listLoaded={listLoaded}
               onLoad={handleLoad}
               onDelete={handleDelete}
             />

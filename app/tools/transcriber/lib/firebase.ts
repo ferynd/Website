@@ -5,11 +5,11 @@
 /* ------------------------------------------------------------ */
 export const APP_ID = 'transcriber';
 
-import { getApp, getApps, initializeApp } from 'firebase/app';
 import { getAuth, type User } from 'firebase/auth';
-import { ADMIN_EMAIL, firebaseConfig } from '../../trip-cost/firebaseConfig';
+import { getSharedFirebaseApp } from '@/app/lib/firebaseApp';
+import { ADMIN_EMAIL } from '../../trip-cost/firebaseConfig';
 
-const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+const app = getSharedFirebaseApp();
 
 export { app };
 export const auth = getAuth(app);

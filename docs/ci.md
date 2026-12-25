@@ -13,17 +13,17 @@ Staged, release-blocking checks for `ferynd/Website` (AR-06 / T27). Workflow: `.
 | `docs-manifest` | yes | @ferynd | `npm run ci:contract && npm run ci:docs` (+ actionlint) |
 | `rules-emulator` | yes | @ferynd | `npm run test:rules` (Java 21) |
 | `build-cloudflare` | yes | @ferynd | `npm run cf:build` |
-| `browser-public` | yes (HTTP smoke) | @ferynd | `npm run build` then `next start -p 3100` and `npm run ci:smoke -- --profile local --base-url http://127.0.0.1:3100` |
+| `browser-public` | yes | @ferynd | `npm run build` then `next start -p 3100`, `npm run ci:smoke -- --profile local --base-url http://127.0.0.1:3100`, and `npx playwright test tests/browser/public` |
+| `browser-auth` | yes | @ferynd | `NEXT_PUBLIC_FIREBASE_EMULATORS=1 npm run build` then `NEXT_PUBLIC_FIREBASE_EMULATORS=1 npm run test:browser-auth` (Java 21) |
+| `concurrency` | yes | @ferynd | `NEXT_PUBLIC_FIREBASE_EMULATORS=1 npm run build` then `NEXT_PUBLIC_FIREBASE_EMULATORS=1 npm run test:concurrency` (Java 21) |
 | `ci-gate` | yes (aggregate) | @ferynd | (CI only) fails unless every blocking stage succeeded |
-| `browser-auth` | pending → AR-18 | @ferynd | — |
-| `concurrency` | pending → AR-18 | @ferynd | — |
 | `deploy-smoke` | post-deploy only | @ferynd | `node scripts/ci/http-smoke.mjs --profile deployed --target production\|workers-dev` |
 
-Pending stages are recorded in `contract.json` with owner, follow-up, and review-by date. They are **not** workflow jobs, so they cannot show a fake green check. `docs-manifest` fails if any T27 stage is neither a job nor a valid pending entry, or if a pending/post-deploy stage lists `tests` patterns (only blocking stages run tests).
+Pending stages, if any, are recorded in `contract.json` with owner, follow-up, and review-by date. They are **not** workflow jobs, so they cannot show a fake green check. `docs-manifest` fails if any T27 stage is neither a job nor a valid pending entry, or if a pending/post-deploy stage lists `tests` patterns (only blocking stages run tests).
 
-`docs-manifest` also enforces workflow policy (SHA-pinned actions, no artifact upload, `persist-credentials: false`, no `write` permission in any quoting, and no `secrets` context access in `ci.yml` in any form) and validates documentation links, including `#fragment` targets against GitHub-style heading slugs or explicit `id`/`name` anchors in Markdown files. Catalogue routes, lifecycle, sensitivity, back links, declared external script/style origins, the generated `docs/product-inventory.md`, and static HTML/JS sink checks now come from `app/lib/productManifest.ts` (AR-07). Retired Japan and CIFI routes must stay uncatalogued and absent.
+`docs-manifest` also enforces workflow policy (SHA-pinned actions, artifact upload limited to redacted Playwright traces, `persist-credentials: false`, no `write` permission in any quoting, and no `secrets` context access in `ci.yml` in any form) and validates documentation links, including `#fragment` targets against GitHub-style heading slugs or explicit `id`/`name` anchors in Markdown files. Catalogue routes, lifecycle, sensitivity, back links, declared external script/style origins, the generated `docs/product-inventory.md`, and static HTML/JS sink checks now come from `app/lib/productManifest.ts` (AR-07). Retired Japan and CIFI routes must stay uncatalogued and absent.
 
-`browser-public` is HTTP-level only in AR-06 (catalogue routes, no-JS catalogue links, Japan 404, removed CIFI estimator 404, security headers, unauthenticated transcriber probes, and a 404 for the `.map` of every JS chunk referenced by any smoked page). Catalogue `index.html` hrefs may 307 to the same-origin trailing-slash URL; the smoke follows that hop and then requires 200. Off-host redirects still fail. Accessibility, keyboard, mobile, reduced-motion, and real browser-auth/concurrency harnesses are AR-18.
+`browser-public` keeps the AR-06 HTTP smoke (catalogue routes, no-JS catalogue links, Japan 404, removed CIFI estimator 404, security headers, unauthenticated transcriber probes, and a 404 for the `.map` of every JS chunk referenced by any smoked page) and adds Playwright desktop and mobile projects. Catalogue `index.html` hrefs may 307 to the same-origin trailing-slash URL; the smoke follows that hop and then requires 200. Off-host redirects still fail. Playwright covers selected public routes (`/`, `/games`, `/tools`) with axe (no critical or serious violations), keyboard traversal, reduced-motion, and JavaScript-disabled reading. Remaining serious color-contrast findings on `/trips`, `/style-guide`, and some static pages stay with AR-17. `/tools` currently streams a loading shell that needs JavaScript to reveal the catalogue; the no-JS check asserts the catalogue HTML is still present. `browser-auth` and `concurrency` use the Firebase Auth/Firestore emulators and demo project `demo-website-browser-test` with synthetic personas. They never use live Firebase or real accounts. Transcriber API token verification still talks to Google JWKS, so emulator ID tokens are not accepted by those routes; the browser suite covers the Transcriber UI role gate only.
 
 ## Required checks for James (branch protection)
 
@@ -38,6 +38,8 @@ Require these exact GitHub check names on `main`:
 7. `rules-emulator`
 8. `build-cloudflare`
 9. `browser-public`
+10. `browser-auth`
+11. `concurrency`
 
 Remove the old PR #157 names if they were ever required: `Site (lint, build, test)` and `CalorieTracker (test)`.
 
@@ -45,7 +47,7 @@ Do **not** require `deploy-smoke` on pull requests.
 
 ## Registering a test
 
-1. Put the file where its stage owns it (`app/**/*.test.ts(x)`, `scripts/**/*.test.ts`, `public/tools/CalorieTracker/**/*.test.js`, `tests/rules/**`, or `tests/api/**`).
+1. Put the file where its stage owns it (`app/**/*.test.ts(x)`, `scripts/**/*.test.ts`, `public/tools/CalorieTracker/**/*.test.js`, `tests/rules/**`, `tests/api/**`, or `tests/browser/{public,auth,concurrency}/**/*.spec.ts`).
 2. Confirm `.github/ci/contract.json` already maps that path via exactly one **blocking** stage's `tests` regex (or extend the regex in the same PR). `.test.*` and registered `.spec.*` files are both subject to ownership and quarantine scanning.
 3. CalorieTracker tests must also be listed in `public/tools/CalorieTracker/package.json`'s `test` script.
 4. Root Vitest excludes CalorieTracker, `tests/rules`, and `tests/api` so each suite has one owner.
@@ -73,7 +75,7 @@ Rules: owner, real issue URL, expiry ≤ 30 days after `added`. `.only`, Vitest 
 
 ## Artifacts and privacy
 
-AR-06 uploads **no** CI artifacts. Scripts print method/path/status/check name only — never bodies, tokens, or user content. Fixtures must be synthetic (`example.com`, `FAKE`/`EXAMPLE` key shapes). Redacted Playwright traces land in AR-18 deliberately.
+CI uploads **no** artifacts except redacted Playwright traces on failure (`redacted-playwright-traces-public`, `redacted-playwright-traces-auth`, or `redacted-playwright-traces-concurrency` from `test-results`). Screenshots and videos stay off. Scripts print method/path/status/check name only — never bodies, tokens, or user content. Fixtures must be synthetic (`example.com`, `FAKE`/`EXAMPLE` key shapes). Trace redaction inspects trace entries by content, including extensionless and gzip-compressed Playwright `resources/<sha1>` bodies and JSON-encoded request/response strings inside `.network` entries. It strips passwords, ID/refresh/access tokens (including snake-case `id_token` refresh responses), Authorization and cookie headers, and API keys from JSON and form bodies, including HAR name/value records such as `headers`, `cookies`, `queryString`, and `postData.params`. If an entry cannot be inspected safely, or a secret remains after redaction, the script exits non-zero and CI skips the artifact upload.
 
 ## Sensitive allowlist
 
@@ -93,7 +95,6 @@ Commit-SHA verification against the live Worker is blocked on F-152 (AR-01) and 
 
 ## Follow-ups
 
-- **AR-18** — Playwright matrix, browser-auth, concurrency, redacted traces.
 - **AR-19** — single Vitest major + targeted coverage.
 - **AR-20** — privacy-safe observability, error boundaries, readiness.
 - **AR-17** — remaining static CSS, token, and form-control design-system work (F-014, F-015, F-016).

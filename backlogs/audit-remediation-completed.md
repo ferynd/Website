@@ -13,6 +13,7 @@ Detailed rationale remains in the implementation PR and linked audit reports.
 ## Completed initiatives
 
 - [x] **AR-06 Add staged, release-blocking CI** — Resolved: staged CI with blocking lint, unit-core, unit-calorie-tracker, api-contract, docs-manifest, rules-emulator, build-cloudflare, and browser-public jobs behind the ci-gate; deploy-smoke runs on dispatch/daily; browser-auth and concurrency moved to AR-18, Vitest consolidation to AR-19, observability to AR-20; findings: F-006, F-007, F-044–F-049, F-151; checks: lint, unit 1887, CalorieTracker 584, api 42, rules 104, contract/docs, actionlint, build and smoke, as recorded on the PR, and every later PR's green ci-gate (10 checks) is standing evidence the gate blocks merges; merged: `cfe0404` (PR #182, implementation commit `a1567c6`); residual risk: the deploy-smoke SHA check was pending F-152 at merge time.
+- [x] **AR-07 Create a typed product manifest and static safety checks** — Resolved: catalogues derive from `app/lib/productManifest.ts`; CI fails on missing, private, retired, or uncatalogued public routes and runs docs inventory plus sensitive/static-sink checks; findings: F-010, F-011, F-012, F-013, F-017, F-135, F-149, F-151; checks: lint, unit, CalorieTracker, ci:docs, ci:contract, build, local smoke including Japan and CIFI 404, as recorded on PR #273; merged: `0fc9ec2` (PR #273); residual risk: F-014, F-015, and F-016 remain AR-17; sink scanning is a guardrail, not a substitute for review.
 
 ## Findings closed by work merged after the audit baseline
 

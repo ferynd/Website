@@ -25,6 +25,7 @@ import { firebaseConfig as importedConfig } from '../firebaseConfig.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
 import {
   getAuth,
+  connectAuthEmulator,
   onAuthStateChanged,
   signInAnonymously,
   createUserWithEmailAndPassword,
@@ -34,6 +35,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
 import {
   getFirestore,
+  connectFirestoreEmulator,
   doc,
   getDoc,
   setDoc,
@@ -65,10 +67,35 @@ if (!importedConfig || !importedConfig.apiKey) {
 }
 debugLog('firebase', '✅ Firebase config loaded from ../firebaseConfig.js');
 
+function calorieTrackerEmulatorsEnabled() {
+  if (typeof location === 'undefined') return false;
+  if (!['127.0.0.1', 'localhost'].includes(location.hostname)) return false;
+  try {
+    const params = new URLSearchParams(location.search);
+    return params.get('firebaseEmulator') === '1' || sessionStorage.getItem('firebaseEmulator') === '1';
+  } catch {
+    return false;
+  }
+}
+
+const useEmulators = calorieTrackerEmulatorsEnabled();
+const runtimeConfig = useEmulators
+  ? {
+      ...importedConfig,
+      projectId: 'demo-website-browser-test',
+      authDomain: 'demo-website-browser-test.firebaseapp.com',
+      storageBucket: 'demo-website-browser-test.appspot.com',
+    }
+  : importedConfig;
+
 // Initialize Firebase services
-export const app = initializeApp(importedConfig);
+export const app = initializeApp(runtimeConfig);
 export const db = getFirestore(app);
 export const auth = getAuth(app);
+if (useEmulators) {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', 8081);
+}
 
 // ---------- STATE HELPERS ----------
 

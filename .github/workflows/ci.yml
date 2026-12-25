@@ -183,6 +183,22 @@ jobs:
           done
           exit 1
       - run: npm run ci:smoke -- --profile local --base-url http://127.0.0.1:3100
+      - run: npx playwright install --with-deps chromium
+      - name: Playwright public desktop and mobile checks
+        env:
+          PLAYWRIGHT_SKIP_SERVER: "1"
+          PLAYWRIGHT_BASE_URL: http://127.0.0.1:3100
+        run: npx playwright test tests/browser/public
+      - name: Redact Playwright traces
+        id: redact-traces
+        if: always()
+        run: node scripts/ci/redact-playwright-traces.mjs test-results
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure() && steps.redact-traces.outcome == 'success'
+        with:
+          name: redacted-playwright-traces-public
+          path: test-results
+          if-no-files-found: ignore
       - name: Show server diagnostics on failure
         if: failure()
         run: tail -50 /tmp/next-start.log
@@ -193,12 +209,86 @@ jobs:
             kill "$(cat /tmp/next-start.pid)" || true
           fi
 
+  browser-auth:
+    name: browser-auth
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [lint, unit-core, unit-calorie-tracker, api-contract, docs-manifest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npx playwright install --with-deps chromium
+      - run: NEXT_PUBLIC_FIREBASE_EMULATORS=1 npm run build
+      - run: NEXT_PUBLIC_FIREBASE_EMULATORS=1 npm run test:browser-auth
+      - name: Redact Playwright traces
+        id: redact-traces
+        if: always()
+        run: node scripts/ci/redact-playwright-traces.mjs test-results
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure() && steps.redact-traces.outcome == 'success'
+        with:
+          name: redacted-playwright-traces-auth
+          path: test-results
+          if-no-files-found: ignore
+
+  concurrency:
+    name: concurrency
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [lint, unit-core, unit-calorie-tracker, api-contract, docs-manifest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npx playwright install --with-deps chromium
+      - run: NEXT_PUBLIC_FIREBASE_EMULATORS=1 npm run build
+      - run: NEXT_PUBLIC_FIREBASE_EMULATORS=1 npm run test:concurrency
+      - name: Redact Playwright traces
+        id: redact-traces
+        if: always()
+        run: node scripts/ci/redact-playwright-traces.mjs test-results
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure() && steps.redact-traces.outcome == 'success'
+        with:
+          name: redacted-playwright-traces-concurrency
+          path: test-results
+          if-no-files-found: ignore
+
   ci-gate:
     name: ci-gate
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: always()
-    needs: [lint, unit-core, unit-calorie-tracker, api-contract, docs-manifest, rules-emulator, build-cloudflare, browser-public]
+    needs: [lint, unit-core, unit-calorie-tracker, api-contract, docs-manifest, rules-emulator, build-cloudflare, browser-public, browser-auth, concurrency]
     steps:
       - name: Require every blocking stage to succeed
         env:

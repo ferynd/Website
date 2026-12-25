@@ -177,6 +177,9 @@ Authority is enforced by Firestore Security Rules (see SECURITY.md).
 - **next.config.ts:** default (no custom server handlers)
 - **tsconfig/eslint:** standard Next.js base with TypeScript 5
 
+## Browser and emulator tests (AR-18)
+Playwright desktop and mobile projects live under `tests/browser/`. Public suites cover selected catalogue and static routes. Authenticated and concurrency suites talk only to the Firebase Auth/Firestore emulators on loopback with demo project `demo-website-browser-test`. Isolation checks wait for confirmed sign-in and a completed recipe or trip list load before asserting that another user's documents are absent. Failure traces are redacted before upload, including nested JSON bodies and HAR name/value cookie or form records. Production builds leave `NEXT_PUBLIC_FIREBASE_EMULATORS` unset, so client tools keep using the live Firebase project identifiers.
+
 ## Extending the Site
 - Add static sub-sites under `/public` and link from the relevant page in `/app`.
 - For React tools, colocate components under `app/tools/<name>/**`, use client components when interactive.

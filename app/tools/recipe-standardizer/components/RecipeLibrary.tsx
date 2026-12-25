@@ -14,16 +14,20 @@ interface RecipeLibraryProps {
   recipes: SavedRecipeMeta[];
   currentId: string | null;
   listError: string | null;
+  listLoaded: boolean;
   onLoad: (recipeId: string) => void;
   onDelete: (recipeId: string) => void;
 }
 
 /** Saved-recipe list with load + (confirmed) delete. */
-export default function RecipeLibrary({ recipes, currentId, listError, onLoad, onDelete }: RecipeLibraryProps) {
+export default function RecipeLibrary({ recipes, currentId, listError, listLoaded, onLoad, onDelete }: RecipeLibraryProps) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   if (listError) {
     return <p className="text-sm text-error">{listError}</p>;
+  }
+  if (!listLoaded) {
+    return <p className="text-sm text-text-3">Loading saved recipes…</p>;
   }
   if (recipes.length === 0) {
     return <p className="text-sm text-text-3">No saved recipes yet — import one below to get started.</p>;
