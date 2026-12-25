@@ -70,7 +70,7 @@ For “continue implementing fixes,” “continue audit remediation,” or “c
 - [p] **AR-20 Privacy-safe observability, error boundaries, and readiness.** Findings F-047, app part of F-048. Error boundaries that show the release id; event taxonomy with tests for forbidden fields; readiness probe that never reveals secrets; alerts on smoke/route failure rate.
   - **Depends:** AR-01 (F-152).
   - **Accept:** error boundaries show release id; taxonomy tests reject forbidden fields; readiness reveals no secrets; alerts exist for smoke and route failure rate.
-  > in progress — error boundaries, privacy-safe event taxonomy, `/api/ready`, and GitHub Actions smoke/route-failure-rate alerts.
+  > pushed — error boundaries show the release id; taxonomy tests reject forbidden fields; `/api/ready` returns only ready and release; deploy-smoke fails on smoke or route-failure-rate alerts; checks: lint, ci:docs, ci:contract, unit 2312, CalorieTracker 1269, api 44, build, local smoke; commit: `84106be`; PR: #276.
 
 
 ## WAVE 2 — Shared identity, data integrity, and lifecycle
