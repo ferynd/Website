@@ -21,6 +21,8 @@ describe('playwright trace redaction', () => {
       '{"password":"Example-Pass-1!"}',
       'Authorization: Bearer abc.def.ghiJKLmnop',
       '{"idToken":"aaa.bbb.ccc","refreshToken":"rrr.sss.ttt","access_token":"tok_live_example"}',
+      '{"id_token":"ddd.eee.fff","refresh_token":"uuu.vvv.www","access_token":"tok_refresh_example"}',
+      'id_token=ddd.eee.fff&refresh_token=uuu.vvv.www',
       'Cookie: session=secret-cookie',
       'password=Example-Pass-1!&idToken=aaa.bbb.ccc',
       '{"apiKey":"AIzaSyEXAMPLEPublicKeyValue123456"}',
@@ -31,6 +33,9 @@ describe('playwright trace redaction', () => {
     expect(redacted).not.toContain('aaa.bbb.ccc');
     expect(redacted).not.toContain('rrr.sss.ttt');
     expect(redacted).not.toContain('tok_live_example');
+    expect(redacted).not.toContain('ddd.eee.fff');
+    expect(redacted).not.toContain('uuu.vvv.www');
+    expect(redacted).not.toContain('tok_refresh_example');
     expect(redacted).not.toContain('secret-cookie');
     expect(redacted).not.toContain('AIzaSyEXAMPLEPublicKeyValue123456');
     expect(traceContainsSecrets(redacted)).toBe(false);
@@ -39,6 +44,8 @@ describe('playwright trace redaction', () => {
   it('detects leftover secrets', () => {
     expect(traceContainsSecrets('{"password":"Example-Pass-1!"}')).toBe(true);
     expect(traceContainsSecrets('{"idToken":"aaa.bbb.ccc"}')).toBe(true);
+    expect(traceContainsSecrets('{"id_token":"aaa.bbb.cccdddd"}')).toBe(true);
+    expect(traceContainsSecrets('id_token=aaa.bbb.cccdddd')).toBe(true);
     expect(traceContainsSecrets('Cookie: session=secret-cookie')).toBe(true);
     expect(traceContainsSecrets('{"text":"{\\"idToken\\":\\"aaa.bbb.ccc\\"}"}')).toBe(true);
     expect(traceContainsSecrets(JSON.stringify({
@@ -108,6 +115,40 @@ describe('playwright trace redaction', () => {
     expect(redacted).not.toContain('abc.def.ghiJKLmnop');
     expect(redacted).not.toContain('not-the-fixture-password');
     expect(redacted).not.toContain('rrr.sss.ttt');
+    expect(traceContainsSecrets(source)).toBe(true);
+    expect(traceContainsSecrets(redacted)).toBe(false);
+  });
+
+  it('redacts snake-case ID tokens in token-refresh response bodies', () => {
+    const source = JSON.stringify({
+      type: 'resource-snapshot',
+      snapshot: {
+        request: {
+          postData: {
+            mimeType: 'application/x-www-form-urlencoded',
+            text: 'grant_type=refresh_token&refresh_token=rrr.sss.ttt',
+            params: [{ name: 'refresh_token', value: 'rrr.sss.ttt' }],
+          },
+        },
+        response: {
+          content: {
+            text: JSON.stringify({
+              access_token: 'tok_live_example',
+              expires_in: '3600',
+              token_type: 'Bearer',
+              refresh_token: 'rrr.sss.ttt',
+              id_token: 'aaa.bbb.cccdddd',
+              user_id: 'owner',
+              project_id: 'demo-website-browser-test',
+            }),
+          },
+        },
+      },
+    });
+    const redacted = redactTraceText(source);
+    expect(redacted).not.toContain('aaa.bbb.cccdddd');
+    expect(redacted).not.toContain('rrr.sss.ttt');
+    expect(redacted).not.toContain('tok_live_example');
     expect(traceContainsSecrets(source)).toBe(true);
     expect(traceContainsSecrets(redacted)).toBe(false);
   });
@@ -238,6 +279,47 @@ describe('playwright trace redaction', () => {
         const body = fs.readFileSync(path.join(extracted, 'trace.network'), 'utf8');
         expect(body).not.toContain('Example-Pass-1!');
         expect(body).not.toContain('aaa.bbb.cccdddd');
+        expect(traceContainsSecrets(body)).toBe(false);
+      } finally {
+        fs.rmSync(extracted, { recursive: true, force: true });
+      }
+    } finally {
+      fs.rmSync(work, { recursive: true, force: true });
+      fs.rmSync(search, { recursive: true, force: true });
+    }
+  });
+
+  it('redacts snake-case ID tokens inside a zip network entry', () => {
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-trace-idtoken-'));
+    const search = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-trace-idtoken-search-'));
+    try {
+      fs.writeFileSync(
+        path.join(work, 'trace.network'),
+        `${JSON.stringify({
+          type: 'resource-snapshot',
+          snapshot: {
+            response: {
+              content: {
+                text: JSON.stringify({
+                  access_token: 'tok_live_example',
+                  refresh_token: 'rrr.sss.ttt',
+                  id_token: 'aaa.bbb.cccdddd',
+                }),
+              },
+            },
+          },
+        })}\n`,
+      );
+      const zipPath = path.join(search, 'trace.zip');
+      execFileSync('zip', ['-qr', zipPath, '.'], { cwd: work });
+      runRedact(search);
+      const extracted = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-trace-idtoken-out-'));
+      try {
+        execFileSync('unzip', ['-qo', zipPath, '-d', extracted]);
+        const body = fs.readFileSync(path.join(extracted, 'trace.network'), 'utf8');
+        expect(body).not.toContain('aaa.bbb.cccdddd');
+        expect(body).not.toContain('rrr.sss.ttt');
+        expect(body).not.toContain('tok_live_example');
         expect(traceContainsSecrets(body)).toBe(false);
       } finally {
         fs.rmSync(extracted, { recursive: true, force: true });

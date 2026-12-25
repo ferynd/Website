@@ -4,9 +4,9 @@ const SECRET_PATTERNS = [
   [/(\\"password\\"\s*:\s*\\")[^\\"]*(\\")/gi, '$1[redacted-password]$2'],
   [/(password=)[^&\s"]+/gi, '$1[redacted-password]'],
   [/(Bearer\s+)[A-Za-z0-9._\-]+/g, '$1[redacted-token]'],
-  [/("(?:idToken|refreshToken|refresh_token|access_token|accessToken)"\s*:\s*")[^"]*(")/g, '$1[redacted-token]$2'],
-  [/(\\"(?:idToken|refreshToken|refresh_token|access_token|accessToken)\\"\s*:\s*\\")[^\\"]*(\\")/g, '$1[redacted-token]$2'],
-  [/((?:idToken|refreshToken|refresh_token|access_token|accessToken)=)[^&\s"]+/gi, '$1[redacted-token]'],
+  [/("(?:idToken|id_token|refreshToken|refresh_token|refresh-token|access_token|accessToken|access-token)"\s*:\s*")[^"]*(")/gi, '$1[redacted-token]$2'],
+  [/(\\"(?:idToken|id_token|refreshToken|refresh_token|refresh-token|access_token|accessToken|access-token)\\"\s*:\s*\\")[^\\"]*(\\")/gi, '$1[redacted-token]$2'],
+  [/((?:idToken|id_token|refreshToken|refresh_token|refresh-token|access_token|accessToken|access-token)=)[^&\s"]+/gi, '$1[redacted-token]'],
   [/(authorization:\s*)[^\n\r"]+/gi, '$1[redacted-token]'],
   [/((?:cookie|set-cookie):\s*)[^\n\r]+/gi, '$1[redacted-token]'],
   [/("(?:apiKey|api_key)"\s*:\s*")[^"]*(")/gi, '$1[redacted-key]$2'],
@@ -18,10 +18,13 @@ const SECRET_PATTERNS = [
 const SECRET_KEYS = new Set([
   'password',
   'idtoken',
+  'id_token',
   'refreshtoken',
   'refresh_token',
+  'refresh-token',
   'access_token',
   'accesstoken',
+  'access-token',
   'apikey',
   'api_key',
   'authorization',
@@ -226,9 +229,9 @@ function regexContainsSecrets(source) {
     || /\\"password\\"\s*:\s*\\"(?!\[redacted-password\])[^\\"]+\\"/.test(source)
     || /(?:^|[&?])password=(?!\[redacted-password\])[^&\s"]+/i.test(source)
     || /Bearer\s+(?!\[redacted-token\])[A-Za-z0-9._\-]{12,}/.test(source)
-    || /"(?:idToken|refreshToken|refresh_token|access_token|accessToken)"\s*:\s*"(?!\[redacted-token\])[^"]+"/.test(source)
-    || /\\"(?:idToken|refreshToken|refresh_token|access_token|accessToken)\\"\s*:\s*\\"(?!\[redacted-token\])[^\\"]+\\"/.test(source)
-    || /(?:idToken|refreshToken|refresh_token|access_token|accessToken)=(?!\[redacted-token\])[^&\s"]+/i.test(source)
+    || /"(?:idToken|id_token|refreshToken|refresh_token|refresh-token|access_token|accessToken|access-token)"\s*:\s*"(?!\[redacted-token\])[^"]+"/i.test(source)
+    || /\\"(?:idToken|id_token|refreshToken|refresh_token|refresh-token|access_token|accessToken|access-token)\\"\s*:\s*\\"(?!\[redacted-token\])[^\\"]+\\"/i.test(source)
+    || /(?:idToken|id_token|refreshToken|refresh_token|refresh-token|access_token|accessToken|access-token)=(?!\[redacted-token\])[^&\s"]+/i.test(source)
     || /(?:cookie|set-cookie):\s*(?!\[redacted-token\])\S+/i.test(source)
     || /"(?:apiKey|api_key)"\s*:\s*"(?!\[redacted-key\])[^"]+"/.test(source)
     || /\\"(?:apiKey|api_key)\\"\s*:\s*\\"(?!\[redacted-key\])[^\\"]+\\"/.test(source)
