@@ -34,4 +34,10 @@ jobs:
       - name: Check public deployment without provider calls
         env:
           SMOKE_TARGET: ${{ inputs.target || 'production' }}
+          SMOKE_EXPECTED_SHA: ${{ github.sha }}
         run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ci/http-smoke.mjs --profile deployed --target "$SMOKE_TARGET"
+      - name: Signal smoke and route-failure-rate alerts
+        if: failure()
+        run: |
+          echo "::error title=smoke-failure::deploy-smoke failed for ${{ inputs.target || 'production' }}"
+          echo "::error title=route-failure-rate::public route probes exceeded the zero-failure threshold; see ROUTE_FAILURE_RATE in the smoke log"

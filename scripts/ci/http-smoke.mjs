@@ -1,6 +1,14 @@
 import { CATALOGUES } from './lib/catalogue.mjs';
 import { loadProductManifest } from './lib/load-manifest.mjs';
+import { resolveExpectedSmokeSha } from './lib/release-sha.mjs';
 import { allowedProbeUrl, followSameOriginRedirects, scriptChunks } from './lib/smoke.mjs';
+import {
+  evaluateShaCheck,
+  liveReleaseSha,
+  parseReadinessBody,
+  readinessRevealsSecrets,
+  routeFailureRate,
+} from './lib/smoke-release.mjs';
 const args = process.argv.slice(2), options = {};
 for (let i = 0; i < args.length; i += 2) {
   if (!['--profile', '--base-url', '--target'].includes(args[i]) || !args[i + 1]) { console.error('Invalid smoke arguments'); process.exit(2); }
@@ -16,6 +24,8 @@ try {
   else throw Error();
 } catch { console.error('Only local loopback URLs or the two deployed targets are allowed'); process.exit(2); }
 let failed = false;
+let routeTotal = 0;
+let routeFailed = 0;
 const cache = new Map();
 async function request(pathOrUrl, method = 'GET') {
   const url = allowedProbeUrl(base, pathOrUrl);
@@ -41,12 +51,17 @@ function check(ok, method, path, status, name) {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${method} ${path} ${status} ${name}`);
   if (!ok) failed = true;
 }
+function checkRoute(ok, method, path, status, name) {
+  routeTotal += 1;
+  if (!ok) routeFailed += 1;
+  check(ok, method, path, status, name);
+}
 const manifest = await loadProductManifest();
 const catalogues = Object.fromEntries(CATALOGUES.map((path) => [path, manifest.catalogueHrefs(path.slice(1))]));
 const paths = [...new Set(['/', ...CATALOGUES, '/style-guide', ...Object.values(catalogues).flat(), '/shared-styles.css'])];
 for (const path of paths) {
   const response = await requestFollowingSameOrigin(path);
-  check(response.status === 200 && !/EvalError|Code generation from strings/.test(response.body), 'GET', path, response.status, 'route');
+  checkRoute(response.status === 200 && !/EvalError|Code generation from strings/.test(response.body), 'GET', path, response.status, 'route');
 }
 for (const [path, hrefs] of Object.entries(catalogues)) {
   const response = await request(path);
@@ -87,10 +102,41 @@ for (const path of ['/', '/tools/social-security/index.html']) {
     check(response.status === 404, 'GET', path, response.status, 'source-map-absent');
   }
 }
+{
+  const path = '/api/ready';
+  const response = await request(path);
+  const parsed = parseReadinessBody(response.body);
+  const endpointPresent = response.status === 200 && parsed?.ready === true;
+  if (options.profile === 'local' || endpointPresent) {
+    const safe = endpointPresent && !readinessRevealsSecrets(parsed, response.body);
+    check(safe, 'GET', path, response.status, 'readiness-no-secrets');
+  } else if (response.status === 404) {
+    console.log(`SKIP GET ${path} ${response.status} readiness-not-on-this-release`);
+  } else {
+    check(false, 'GET', path, response.status, 'readiness-no-secrets');
+  }
+  const sha = evaluateShaCheck({
+    liveSha: liveReleaseSha({ body: response.body, headers: response.headers }),
+    expectedSha: resolveExpectedSmokeSha(),
+    endpointPresent,
+  });
+  if (sha.result === 'skip') console.log(`SKIP GET ${path} ${response.status} release-sha:${sha.reason}`);
+  else check(sha.result === 'pass', 'GET', path, response.status, `release-sha:${sha.reason}`);
+}
 if (options.profile === 'deployed') {
   const response = await request('/');
   console.log(`PASS GET / ${response.status} x-opennext-cache:${response.headers.has('x-opennext-cache') ? 'present' : 'absent'}-informational`);
-  console.log('TODO F-152/AR-01: deployed commit SHA and same-release rules verification');
 }
+{
+  const rate = routeFailureRate(routeFailed, routeTotal);
+  console.log(`ROUTE_FAILURE_RATE ${rate.failed}/${rate.total}`);
+  if (rate.alert) {
+    console.log('ALERT route-failure-rate');
+    failed = true;
+  } else {
+    console.log('PASS route-failure-rate');
+  }
+}
+if (failed) console.log('ALERT smoke-failure');
 console.log(`SMOKE ${failed ? 'FAIL' : 'PASS'}`);
 process.exitCode = failed ? 1 : 0;

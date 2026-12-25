@@ -141,6 +141,22 @@
       },
       {
         "suite": "unit-core",
+        "path": "app/lib/release.ts",
+        "statements": 90,
+        "branches": 80,
+        "functions": 100,
+        "lines": 90
+      },
+      {
+        "suite": "unit-core",
+        "path": "app/lib/observability/eventTaxonomy.ts",
+        "statements": 90,
+        "branches": 85,
+        "functions": 100,
+        "lines": 90
+      },
+      {
+        "suite": "unit-core",
         "path": "app/tools/transcriber/lib/sanitizeUpstreamError.ts",
         "statements": 90,
         "branches": 90,
@@ -405,6 +421,17 @@
       "suites": [
         "unit-core",
         "docs-manifest"
+      ]
+    },
+    {
+      "id": "observability-readiness",
+      "tool": "ci",
+      "risk": "Privacy-safe events, readiness, release SHA, and smoke alerts",
+      "suites": [
+        "unit-core",
+        "api-contract",
+        "browser-public",
+        "deploy-smoke"
       ]
     }
   ]
