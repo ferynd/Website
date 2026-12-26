@@ -19,7 +19,11 @@ const OPENAI_CHUNK_ENCODE_SLOT_BYTES = 20 * 1024 * 1024;
 
 export interface DecodedMemoryEstimateInput {
   durationSec: number;
-  /** When true, the OpenAI path keeps a concatenated kept-sample copy beside the decode. */
+  /**
+   * When true, silence removal may allocate a concatenated kept-sample copy
+   * beside the decode. The default path (silence removal off) reuses the
+   * decode buffer and does not count a second full-duration copy.
+   */
   silenceRemoval?: boolean;
   /** How many encoded chunk/window WAVs may be alive at once. */
   parallelEncodedSlots?: number;
@@ -46,6 +50,10 @@ function finiteDuration(durationSec: number): number {
  * live encoded chunk/window slots. The estimate is intentionally conservative
  * (decode buffer + optional concatenated copy + parallel WAV slots) so a
  * refusal happens before provider spend.
+ *
+ * Silence removal off reuses the decode buffer (no concatenation copy).
+ * Silence removal on still holds the decode and a concatenated kept-sample
+ * buffer at the same time, so that extra full-duration copy is counted.
  */
 export function estimateDecodedPeakMemory(input: DecodedMemoryEstimateInput): DecodedMemoryEstimate {
   const durationSec = finiteDuration(input.durationSec);

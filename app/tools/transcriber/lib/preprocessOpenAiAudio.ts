@@ -22,8 +22,10 @@
 // speed-up is applied PER CHUNK SLICE inside the encoding loop — the full
 // sped-up recording is never materialized as one buffer (which would put
 // the trimmed buffer, an OfflineAudioContext copy of it, and the rendered
-// result alive simultaneously) — so the steady peak is the silence-trimmed
+// result alive simultaneously) — so the steady peak is the kept-sample
 // buffer plus one ~13-minute chunk's worth of transient render buffers.
+// When silence removal is off, concatenation reuses the decode buffer
+// instead of allocating a second full-duration copy.
 // Encoded chunks are produced on demand (`encodeChunk`) so the caller can
 // upload and drop each WAV instead of retaining the full set. Peak encoded
 // retention is therefore bounded by in-flight uploads, not by recording
@@ -37,6 +39,7 @@ import {
   WAV_PCM16_MONO_16K_BYTES_PER_SECOND,
 } from './constants';
 import { decodeToMono16k, sliceMonoSamples } from './decodeAudioMono16k';
+import { concatenateKeptSamples } from './keptSamples';
 import {
   buildKeptTimeline,
   createChunkTimeMapper,
@@ -104,23 +107,6 @@ async function applySpeedFactor(
   return rendered.getChannelData(0).slice();
 }
 
-/** Concatenates the samples covered by `intervals` (original-time seconds) out of `samples` into one contiguous Float32Array. */
-function concatenateKeptSamples(
-  samples: Float32Array<ArrayBuffer>,
-  sampleRate: number,
-  intervals: KeptInterval[],
-): Float32Array<ArrayBuffer> {
-  const totalLength = intervals.reduce((sum, iv) => sum + Math.max(0, Math.round((iv.end - iv.start) * sampleRate)), 0);
-  const out = new Float32Array(totalLength) as Float32Array<ArrayBuffer>;
-  let offset = 0;
-  for (const iv of intervals) {
-    const slice = sliceMonoSamples(samples, sampleRate, iv.start, iv.end);
-    out.set(slice, offset);
-    offset += slice.length;
-  }
-  return out;
-}
-
 interface DecodedAndConcatenated {
   concatenated: Float32Array<ArrayBuffer>;
   sampleRate: number;
@@ -134,12 +120,11 @@ interface DecodedAndConcatenated {
  * them into one buffer — isolated into its own function so that the raw
  * decoded buffer (`decodeToMono16k`'s `DecodedMonoAudio`, potentially
  * hundreds of MB for a multi-hour recording) is only ever referenced by this
- * function's own local `decoded` binding. Once this returns, that binding
- * (and the array it points to) is unreachable from the caller — nothing
- * further down preprocessForOpenAi holds a reference to it — so it's
- * eligible for GC well before the speed-up render below allocates its own
- * same-order-of-magnitude buffer, rather than staying alive across that
- * await just because it's in an enclosing scope.
+ * function's own local `decoded` binding. When silence was actually removed,
+ * concatenation allocates a new kept-sample buffer and the decode can be
+ * GC'd after return. When the kept intervals cover the whole recording, the
+ * returned buffer is the decode itself, so no second full-duration copy is
+ * allocated.
  */
 async function decodeAndConcatenate(file: File, silenceRemoval: boolean): Promise<DecodedAndConcatenated> {
   const decoded = await decodeToMono16k(file);
@@ -147,6 +132,8 @@ async function decodeAndConcatenate(file: File, silenceRemoval: boolean): Promis
     ? detectKeptIntervals(decoded.samples, decoded.sampleRate)
     : [{ start: 0, end: decoded.durationSec }];
   const keptDurationSec = intervals.reduce((sum, iv) => sum + Math.max(0, iv.end - iv.start), 0);
+  // Silence removal off keeps the whole recording: reuse the decode buffer
+  // instead of allocating a concatenated copy plus per-interval slice clones.
   const concatenated = concatenateKeptSamples(decoded.samples, decoded.sampleRate, intervals);
   return { concatenated, sampleRate: decoded.sampleRate, originalDurationSec: decoded.durationSec, keptDurationSec, intervals };
 }

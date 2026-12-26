@@ -8,7 +8,13 @@ import Button from '@/components/Button';
 import AuthForm from '../trip-cost/components/AuthForm';
 import { auth, isAllowedUser } from './lib/firebase';
 import { DEFAULT_CONTEXT_NOTES } from './lib/constants';
-import { shouldProtectUnload, TAB_LOCAL_CACHE_NOTICE } from './lib/runRecovery';
+import {
+  LEAVE_PAGE_CONFIRM_MESSAGE,
+  shouldConfirmInAppNavigation,
+  shouldProtectUnload,
+  TAB_LOCAL_CACHE_NOTICE,
+  TRANSCRIBER_LEAVE_GUARD_KEY,
+} from './lib/runRecovery';
 import { readTranscriberSettings, saveTranscriberSettings, type TranscriberSettings } from './lib/settings';
 import { useSpeakerProfiles } from './useSpeakerProfiles';
 import { useTranscriberPipeline } from './useTranscriberPipeline';
@@ -85,8 +91,59 @@ function TranscriberShell({ user }: { user: User }) {
       event.preventDefault();
       event.returnValue = '';
     };
+    // Next.js <Link> navigation never fires beforeunload, so Tools/Games/home
+    // clicks would otherwise unmount this shell and discard tab-local work.
+    const onClick = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const anchor = target.closest('a[href]');
+      if (!(anchor instanceof HTMLAnchorElement)) return;
+      const nextUrl = anchor.href;
+      if (
+        !shouldConfirmInAppNavigation({
+          protect: true,
+          currentUrl: window.location.href,
+          nextUrl,
+          modifierClick: event.metaKey || event.ctrlKey || event.shiftKey || event.altKey,
+          newTab: Boolean(anchor.target && anchor.target !== '_self'),
+          download: anchor.hasAttribute('download'),
+        })
+      ) {
+        return;
+      }
+      if (!window.confirm(LEAVE_PAGE_CONFIRM_MESSAGE)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    const currentHistoryState =
+      window.history.state && typeof window.history.state === 'object' ? window.history.state : {};
+    const guardState = { ...currentHistoryState, [TRANSCRIBER_LEAVE_GUARD_KEY]: true };
+    if (!currentHistoryState[TRANSCRIBER_LEAVE_GUARD_KEY]) {
+      window.history.pushState(guardState, '', window.location.href);
+    }
+    const onPopState = () => {
+      if (window.confirm(LEAVE_PAGE_CONFIRM_MESSAGE)) {
+        window.removeEventListener('popstate', onPopState);
+        window.history.back();
+        return;
+      }
+      const restoredState =
+        window.history.state && typeof window.history.state === 'object' ? window.history.state : {};
+      window.history.pushState(
+        { ...restoredState, [TRANSCRIBER_LEAVE_GUARD_KEY]: true },
+        '',
+        window.location.href,
+      );
+    };
     window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+    document.addEventListener('click', onClick, true);
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      document.removeEventListener('click', onClick, true);
+      window.removeEventListener('popstate', onPopState);
+    };
   }, [downloaded, isRunning, state.cleanedText, state.rawText]);
 
   return (

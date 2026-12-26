@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  LEAVE_PAGE_CONFIRM_MESSAGE,
+  shouldConfirmInAppNavigation,
   shouldProtectUnload,
   TAB_LOCAL_CACHE_NOTICE,
   UNDOWNLOADED_RESULT_NOTICE,
@@ -22,5 +24,56 @@ describe('unload and recovery protection', () => {
     expect(TAB_LOCAL_CACHE_NOTICE).toMatch(/this tab only/);
     expect(TAB_LOCAL_CACHE_NOTICE).toMatch(/Reloading/);
     expect(UNDOWNLOADED_RESULT_NOTICE).toMatch(/not saved after this tab closes/);
+    expect(LEAVE_PAGE_CONFIRM_MESSAGE).toMatch(/this tab only/);
+  });
+
+  it('asks before in-app navigation that would unmount the transcriber', () => {
+    expect(
+      shouldConfirmInAppNavigation({
+        protect: true,
+        currentUrl: 'https://example.test/tools/transcriber',
+        nextUrl: 'https://example.test/tools',
+      }),
+    ).toBe(true);
+    expect(
+      shouldConfirmInAppNavigation({
+        protect: true,
+        currentUrl: 'https://example.test/tools/transcriber',
+        nextUrl: 'https://example.test/',
+      }),
+    ).toBe(true);
+  });
+
+  it('does not intercept same-page, download, new-tab, or unprotected navigation', () => {
+    expect(
+      shouldConfirmInAppNavigation({
+        protect: false,
+        currentUrl: 'https://example.test/tools/transcriber',
+        nextUrl: 'https://example.test/tools',
+      }),
+    ).toBe(false);
+    expect(
+      shouldConfirmInAppNavigation({
+        protect: true,
+        currentUrl: 'https://example.test/tools/transcriber',
+        nextUrl: 'https://example.test/tools/transcriber#output',
+      }),
+    ).toBe(false);
+    expect(
+      shouldConfirmInAppNavigation({
+        protect: true,
+        currentUrl: 'https://example.test/tools/transcriber',
+        nextUrl: 'https://example.test/tools',
+        newTab: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldConfirmInAppNavigation({
+        protect: true,
+        currentUrl: 'https://example.test/tools/transcriber',
+        nextUrl: 'https://example.test/tools',
+        download: true,
+      }),
+    ).toBe(false);
   });
 });

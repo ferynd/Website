@@ -122,4 +122,45 @@ test.describe('Transcriber recovery and preservation defaults', () => {
     });
     expect(unloadAfterDownload).toBe(false);
   });
+
+  test('in-app Tools navigation asks before discarding an undownloaded transcript', async ({ page }) => {
+    await mockTranscriberApis(page, 'ok');
+    await openAdminTranscriber(page);
+    await page.getByLabel(/Skip cleanup/i).check();
+    await page.getByRole('button', { name: 'Choose File' }).setInputFiles({
+      name: 'clip.wav',
+      mimeType: 'audio/wav',
+      buffer: tinyWav(),
+    });
+    const transcribe = page.getByRole('button', { name: 'Transcribe' });
+    await transcribe.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
+    await transcribe.click();
+    await expect(page.getByRole('heading', { name: 'Transcript' })).toBeVisible({ timeout: 20_000 });
+
+    const openTools = async () => {
+      const menu = page.getByRole('button', { name: 'Toggle menu' });
+      if (await menu.isVisible()) {
+        if ((await menu.getAttribute('aria-expanded')) !== 'true') {
+          await menu.click();
+        }
+        await expect(menu).toHaveAttribute('aria-expanded', 'true');
+      }
+      await page.getByRole('link', { name: 'Tools', exact: true }).click();
+    };
+
+    page.once('dialog', async (dialog) => {
+      expect(dialog.type()).toBe('confirm');
+      await dialog.dismiss();
+    });
+    await openTools();
+    await expect(page).toHaveURL(/\/tools\/transcriber/);
+    await expect(page.getByRole('heading', { name: 'Transcript' })).toBeVisible();
+
+    page.once('dialog', async (dialog) => {
+      expect(dialog.type()).toBe('confirm');
+      await dialog.accept();
+    });
+    await openTools();
+    await expect(page).toHaveURL(/\/tools\/?$/);
+  });
 });

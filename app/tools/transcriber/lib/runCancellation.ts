@@ -49,6 +49,15 @@ export function buildCancelledAttemptError(
   };
 }
 
+/**
+ * Standalone tagging (and a new transcription run) must not reuse a controller
+ * that Cancel already aborted. Callers replace `abortRef` with the returned
+ * controller before issuing classify/transcribe requests.
+ */
+export function replaceAbortController(): AbortController {
+  return new AbortController();
+}
+
 /** Combines caller abort with a deadline. Falls back to the caller signal when AbortSignal.any is unavailable. */
 export function abortSignalWithTimeout(signal: AbortSignal | undefined, timeoutMs: number): AbortSignal {
   const timeout = AbortSignal.timeout(timeoutMs);

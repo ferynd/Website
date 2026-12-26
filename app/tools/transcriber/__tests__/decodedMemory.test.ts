@@ -25,8 +25,18 @@ describe('decoded memory preflight', () => {
   it('counts a concatenated silence-removal copy in the peak estimate', () => {
     const plain = estimateDecodedPeakMemory({ durationSec: 3600, silenceRemoval: false });
     const trimmed = estimateDecodedPeakMemory({ durationSec: 3600, silenceRemoval: true });
+    expect(plain.concatenatedCopyBytes).toBe(0);
     expect(trimmed.concatenatedCopyBytes).toBe(plain.decodedFloat32Bytes);
     expect(trimmed.peakBytes).toBeGreaterThan(plain.peakBytes);
+  });
+
+  it('refuses a three-hour recording when silence removal would keep a second full PCM copy', () => {
+    const withSilenceRemoval = preflightDecodedMemory({
+      durationSec: MAX_DECODE_DURATION_SECONDS,
+      silenceRemoval: true,
+    });
+    expect(withSilenceRemoval.ok).toBe(false);
+    if (!withSilenceRemoval.ok) expect(withSilenceRemoval.reason).toMatch(/browser-memory budget/);
   });
 
   it('keeps incremental encoded-chunk retention bounded by parallel slots, not duration', () => {

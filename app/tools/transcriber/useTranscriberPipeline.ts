@@ -71,11 +71,17 @@ import { readTranscriberSettings, type TranscriberSettings } from './lib/setting
 import { analyzeSpeakerQuality, buildQualityWarning, type SpeakerQualityReport } from './lib/speakerQuality';
 import { applySpeakerRepairPatches, buildRepairBatches } from './lib/speakerRepair';
 import { stitchChunkResults, type ChunkResult } from './lib/stitchTranscript';
-import { restoreSuppressedSegments, suppressArtifacts } from './lib/suppressArtifacts';
+import { suppressArtifacts } from './lib/suppressArtifacts';
 import { preflightDecodedMemory } from './lib/decodedMemory';
+import { buildMemoryRefusalAttemptError, normalizeAttemptError } from './lib/attemptError';
+import {
+  classificationInputAfterRestore,
+  rebuildTranscriptAfterRestore,
+} from './lib/restoreTranscript';
 import {
   buildCancelledAttemptError,
   isRunCancelled,
+  replaceAbortController,
   throwIfAborted,
 } from './lib/runCancellation';
 import type {
@@ -343,6 +349,7 @@ interface ClassificationInput {
   blocks: TurnBlock[];
   contextNotes: string;
   cacheKeyBase: string;
+  attemptKey: string;
 }
 
 /** Constructed (not thrown as a real Error) when a Gemini attempt can't even
@@ -793,7 +800,7 @@ export function useTranscriberPipeline() {
                 parallelEncodedSlots: 1,
               });
               if (!geminiMemory.ok && durationSec > GEMINI_SINGLE_CALL_MAX_SECONDS) {
-                throw new Error(geminiMemory.reason);
+                throw buildMemoryRefusalAttemptError(geminiMemory.reason, providerId, model);
               }
 
               const geminiReferences = wantsGeminiReferences && speakerClips.length > 0 ? speakerClips : undefined;
@@ -879,7 +886,7 @@ export function useTranscriberPipeline() {
                   silenceRemoval: settings.openaiSilenceRemoval,
                   parallelEncodedSlots: settings.openaiParallelChunks,
                 });
-                if (!openAiMemory.ok) throw new Error(openAiMemory.reason);
+                if (!openAiMemory.ok) throw buildMemoryRefusalAttemptError(openAiMemory.reason, providerId, model);
               }
 
               // Per-chunk resume cache for the chunked path — reused only on
@@ -1016,7 +1023,7 @@ export function useTranscriberPipeline() {
               );
               return;
             }
-            const attemptError = err as TranscriptionAttemptError;
+            const attemptError = normalizeAttemptError(err, providerId, model);
             appendDebugEvent(debugLog, {
               kind: 'error',
               category: attemptError.classified.category,
@@ -1373,7 +1380,12 @@ export function useTranscriberPipeline() {
             blocksFingerprint: fingerprintContent(turnBlocks),
             contextNotes,
           });
-          classificationInputRef.current = { blocks: turnBlocks, contextNotes, cacheKeyBase: classifyKeyBase };
+          classificationInputRef.current = {
+            blocks: turnBlocks,
+            contextNotes,
+            cacheKeyBase: classifyKeyBase,
+            attemptKey: currentAttemptKey ?? buildFileKey(file),
+          };
 
           let finalBlocks = turnBlocks;
           let tagSummary: Record<ArgumentTag, number> | null = null;
@@ -1840,34 +1852,54 @@ export function useTranscriberPipeline() {
     if (!input || input.blocks.length === 0) return;
     const settings = readTranscriberSettings();
 
-    setState((s) => ({ ...s, status: 'classifying' }));
-    const classified = await runClassificationStage({
-      blocks: input.blocks,
-      contextNotes: input.contextNotes,
-      settings,
-      cacheKeyBase: input.cacheKeyBase,
-      allowCacheRead: true,
-    });
+    // A previous Cancel leaves the shared controller aborted. Standalone
+    // tagging must start from a fresh signal or later retries cannot finish.
+    abortRef.current = replaceAbortController();
+    const signal = abortRef.current.signal;
 
-    if (!classified) {
+    setState((s) => ({ ...s, status: 'classifying' }));
+    try {
+      const classified = await runClassificationStage({
+        blocks: input.blocks,
+        contextNotes: input.contextNotes,
+        settings,
+        cacheKeyBase: input.cacheKeyBase,
+        allowCacheRead: true,
+      });
+
+      if (signal.aborted) {
+        setState((s) => ({ ...s, status: 'complete' }));
+        return;
+      }
+
+      if (!classified) {
+        setState((s) => ({
+          ...s,
+          status: 'complete',
+          warning: 'Argument classification failed — the cleaned transcript is unaffected, but tags are unavailable.',
+        }));
+        return;
+      }
+
+      const argumentRelevantText = formatArgumentRelevantTranscript(classified.blocks, {
+        expandSeconds: settings.argumentExpandSeconds,
+      });
       setState((s) => ({
         ...s,
         status: 'complete',
-        warning: 'Argument classification failed — the cleaned transcript is unaffected, but tags are unavailable.',
+        turnBlocks: classified.blocks,
+        tagSummary: classified.tagSummary,
+        argumentRelevantText,
       }));
-      return;
+    } catch {
+      setState((s) => ({
+        ...s,
+        status: 'complete',
+        warning: signal.aborted
+          ? s.warning
+          : 'Argument classification failed — the cleaned transcript is unaffected, but tags are unavailable.',
+      }));
     }
-
-    const argumentRelevantText = formatArgumentRelevantTranscript(classified.blocks, {
-      expandSeconds: settings.argumentExpandSeconds,
-    });
-    setState((s) => ({
-      ...s,
-      status: 'complete',
-      turnBlocks: classified.blocks,
-      tagSummary: classified.tagSummary,
-      argumentRelevantText,
-    }));
   }, [runClassificationStage]);
 
   const cancel = useCallback(() => {
@@ -1879,33 +1911,35 @@ export function useTranscriberPipeline() {
     if (removed.length === 0) return;
     setState((s) => {
       if (!s.suppressionReport?.removedSegments?.length) return s;
-      const restored = restoreSuppressedSegments(
-        s.cleanedSegments,
-        s.suppressionReport.removedSegments as TaggedTranscriptSegment[],
-      );
       const settings = readTranscriberSettings();
-      let turnBlocks = s.turnBlocks;
-      let cleanedText = s.cleanedText;
-      if (settings.mergeTurnsEnabled) {
-        turnBlocks = mergeTurns(restored, { maxGapSeconds: settings.mergeGapSeconds, boundaryTimes: [] });
-        cleanedText = formatCleanTranscript(turnBlocks);
-      } else {
-        turnBlocks = restored.map((seg) => ({
-          ...(seg.id ? { id: seg.id, segmentIds: [seg.id] } : {}),
-          start: seg.start,
-          end: seg.end,
-          speaker: seg.speaker,
-          text: seg.text,
-          segmentCount: 1,
-          ...(seg.tag ? { tag: seg.tag } : {}),
-        }));
-        cleanedText = buildTranscriptText(restored);
+      const rebuilt = rebuildTranscriptAfterRestore({
+        cleanedSegments: s.cleanedSegments,
+        removedSegments: s.suppressionReport.removedSegments as TaggedTranscriptSegment[],
+        mergeTurnsEnabled: settings.mergeTurnsEnabled,
+        mergeGapSeconds: settings.mergeGapSeconds,
+      });
+      const previous = classificationInputRef.current;
+      if (previous) {
+        classificationInputRef.current = classificationInputAfterRestore({
+          previous,
+          restoredBlocks: rebuilt.turnBlocks,
+          settings,
+        });
+        classifyCacheRef.current = null;
       }
+      const taggingWasOn = s.tagSummary !== null;
       return {
         ...s,
-        cleanedSegments: restored,
-        turnBlocks,
-        cleanedText,
+        cleanedSegments: rebuilt.cleanedSegments,
+        turnBlocks: rebuilt.turnBlocks,
+        cleanedText: rebuilt.cleanedText,
+        // Stale tags/ranges described the suppressed transcript. Keep a
+        // zero-filled summary so Re-run tagging stays available.
+        tagSummary: taggingWasOn ? buildTagSummary(rebuilt.turnBlocks) : null,
+        argumentRelevantText: null,
+        warning: taggingWasOn
+          ? 'Restored suppressed phrases. Re-run tagging to refresh argument tags for the restored transcript.'
+          : s.warning,
         suppressionReport: { ...s.suppressionReport, removed: [], boundaryTimes: [], removedSegments: [], candidates: s.suppressionReport.candidates },
       };
     });

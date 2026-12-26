@@ -3,6 +3,7 @@ import {
   abortSignalWithTimeout,
   buildCancelledAttemptError,
   isRunCancelled,
+  replaceAbortController,
   RUN_CANCELLED_MESSAGE,
   RunCancelledError,
   throwIfAborted,
@@ -26,6 +27,15 @@ describe('run cancellation helpers', () => {
     expect(error.classified.category).toBe('cancelled');
     expect(error.classified.likelyCause).toBe(RUN_CANCELLED_MESSAGE);
     expect(error.classified.retryProviders).toEqual(['openai-diarized']);
+  });
+
+  it('replaces an aborted controller so standalone tagging can run again', () => {
+    const aborted = new AbortController();
+    aborted.abort();
+    expect(aborted.signal.aborted).toBe(true);
+    const next = replaceAbortController();
+    expect(next.signal.aborted).toBe(false);
+    expect(next).not.toBe(aborted);
   });
 
   it('combines a caller signal with a timeout', () => {
