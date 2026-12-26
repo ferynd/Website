@@ -54,7 +54,7 @@ Contracts: [overview](nutrition/README.md), [workflow](nutrition/workflow.md), [
 
 As of 2026-12-26. Verify heads before relying on this section.
 
-Main is `1a8c948` (PR #277, AR-09 transactional collaboration writes). AR-20 is archived. AR-01 stays `[p]` pending live `/api/ready` confirmation and the AR-02 same-release rules gate. AR-09 stays `[p]` because rules still cannot bind member-owned fields and this run cannot deploy rules. AR-12 is in progress on this branch. Catalog remains 597.
+Main is `1a8c948` (PR #277, AR-09 transactional collaboration writes). AR-20 is archived. AR-01 stays `[p]` pending live `/api/ready` confirmation and the AR-02 same-release rules gate. AR-09 stays `[p]` because rules still cannot bind member-owned fields and this run cannot deploy rules. AR-12 is pushed on PR #278. Catalog remains 597.
 
 V5 is done: the #79 live beta validation passed every flow in the isolated project `jlb-calorietracker-beta`. #79 is archived. #82 source work merged as PR #261 (`27222c3`) and is archived; its rules deploy stays gated. Production was never contacted, and all shipped write flags stay false.
 
@@ -62,7 +62,7 @@ The curated catalog stands at 597 profiles on main. Wave 1 imported 4 of 25. Wav
 
 Next, in rough order:
 
-1. AR-12 Transcriber fidelity/memory/cancellation/recovery: finish the in-progress branch, then wait for CI and owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. AR-09 remains `[p]` after merge `1a8c948` until rules can enforce member-owned fields.
+1. AR-12 Transcriber fidelity/memory/cancellation/recovery: PR #278 is open. Wait for CI and owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. AR-09 remains `[p]` after merge `1a8c948` until rules can enforce member-owned fields.
 2. #60 Part B: parked and approval-gated. ANSWER Q-011 said proceed with changes, not ready for production writes.
 3. Catalog pools: 147 remaining held items, plus pomegranate arils and extra virgin olive oil, and 217 unresolved items after the unresolved-220 pass. Eleven of those 217 are unpublished FNDDS proposals. The 123 branded manifest items need a non-USDA research track.
 4. #61 Part B stays approval-gated. #68 still needs James's approvals for production steps. #71 stays deferred. #82 rules deploy stays gated.
@@ -282,6 +282,7 @@ Append a row at each milestone (PR opened, review sent, review clean, merged). D
 | 2026-12-26 | AR-09 Date Night complete-path concurrency race | #277 | `8f3eefb` | CI concurrency on `5c91824` timed out on desktop while clicking Mark as Completed after the second review. The complete transaction itself succeeded on mobile; the desktop hang was a test race with auto-complete. The test now accepts auto-complete or an explicit complete click, then still requires the pending pointer to clear. Local concurrency passed twice after the fix, including desktop. | Wait for CI on the new head. Stop before merge. Do not post `@codex review` from cursor[bot]. |
 | 2026-12-26 | AR-09 Date Night denied-view sign out | #277 | `1c527e4` | Codex P2 on `7a3e585`: the membership-denied Date Night view hid the only Sign out control. The denied view now includes Sign out, and a browser-auth test signs an outsider out from that view and back to the sign-in form. Show Tracker, Trip Planner, and Trip Cost already keep a sign-out action for signed-in users who cannot use a shared record. Checks: lint, docs/contract, unit 2333, build, Playwright browser-auth 18, concurrency 14. | Wait for CI on the new head, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. |
 | 2026-12-26 | AR-09 merged; AR-12 started | this PR | this branch's head | PR #277 merged as `1a8c948`. AR-09 stays `[p]` because Accept still requires rules-boundary protection of member-owned fields, which this run cannot deploy. AR-12 implementation started for F-030/F-056/F-059–F-061/F-064. | Finish AR-12 checks, open a ready-for-review PR, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. |
+| 2026-12-26 | AR-12 PR opened | #278 | `7519da6` | Pushed preservation-safe silence/suppression defaults, neutral context, decoded-memory preflight, cancellation, and tab-local unload/recovery. Local checks: lint, docs/contract, unit 2357, CalorieTracker 1269, api 46, build, Playwright public 18 / auth 24. AR-09 stays `[p]` after merge `1a8c948`. | Wait for CI, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. |
 
 ## Logins and setup
 
