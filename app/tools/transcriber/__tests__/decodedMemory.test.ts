@@ -32,6 +32,32 @@ describe('decoded memory preflight', () => {
     expect(sped.peakBytes).toBeGreaterThan(viewed.peakBytes);
   });
 
+  it('sizes speed-up encoder buffers from the pre-speed-up source of a final-capped chunk', () => {
+    const durationSec = 110 * 60;
+    const speedFactor = 1.5;
+    const parallelEncodedSlots = 4;
+    const finalChunkFloat32Bytes = 20 * 1024 * 1024 * 2;
+    const sourceChunkFloat32Bytes = Math.ceil(finalChunkFloat32Bytes * speedFactor);
+    const estimate = estimateDecodedPeakMemory({
+      durationSec,
+      speedFactor,
+      parallelEncodedSlots,
+      silenceRemoval: false,
+    });
+    expect(estimate.encoderPcmBytes).toBe(
+      parallelEncodedSlots * (sourceChunkFloat32Bytes + finalChunkFloat32Bytes),
+    );
+    expect(estimate.peakBytes).toBeGreaterThan(MAX_DECODED_PEAK_BYTES);
+    const refused = preflightDecodedMemory({
+      durationSec,
+      speedFactor,
+      parallelEncodedSlots,
+      silenceRemoval: false,
+    });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.reason).toMatch(/browser-memory budget/);
+  });
+
   it('counts stereo decode channels plus the mono downmix copy', () => {
     const stereo = estimateDecodedPeakMemory({
       durationSec: MAX_DECODE_DURATION_SECONDS,

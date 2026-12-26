@@ -43,7 +43,8 @@ export interface DecodedMemoryEstimateInput {
   parallelEncodedSlots?: number;
   /**
    * OpenAI speed-up factor. The default of 1 encodes from views of the
-   * recording buffer. Values above 1 allocate per-slot render buffers.
+   * recording buffer. Values above 1 allocate per-slot source and render
+   * buffers sized from the pre-speed-up duration of a final-capped chunk.
    */
   speedFactor?: number;
 }
@@ -94,11 +95,14 @@ export function estimateDecodedPeakMemory(input: DecodedMemoryEstimateInput): De
   const slots = Math.max(1, Math.floor(input.parallelEncodedSlots ?? OPENAI_PARALLEL_CHUNK_REQUESTS));
   const encodedSlotBytes = slots * OPENAI_CHUNK_ENCODE_SLOT_BYTES;
   const speedFactor = Number.isFinite(input.speedFactor) && (input.speedFactor ?? 1) > 1 ? (input.speedFactor as number) : 1;
-  // PCM16 WAV bytes * 2 = float32 chunk bytes. Speed-up keeps a source copy
-  // and a rendered output alive together for each in-flight encoder.
-  const chunkFloat32Bytes = OPENAI_CHUNK_MAX_BYTES * 2;
+  // planChunks caps the FINAL WAV. Speed-up therefore reads a source range
+  // multiplied by speedFactor. PCM16 WAV bytes * 2 = float32 bytes.
+  // applySpeedFactor copies that source PCM and keeps the rendered output
+  // alive beside it for each in-flight encoder.
+  const finalChunkFloat32Bytes = OPENAI_CHUNK_MAX_BYTES * 2;
+  const sourceChunkFloat32Bytes = Math.ceil(finalChunkFloat32Bytes * speedFactor);
   const encoderPcmBytes =
-    speedFactor > 1 ? slots * (chunkFloat32Bytes + Math.ceil(chunkFloat32Bytes / speedFactor)) : 0;
+    speedFactor > 1 ? slots * (sourceChunkFloat32Bytes + finalChunkFloat32Bytes) : 0;
   // Steady peak is the decoded float32 channels, an optional downmix copy,
   // an optional silence-trimmed copy, optional speed-up render buffers, and
   // the in-flight encoded WAV slots. Default-speed encoding views the
