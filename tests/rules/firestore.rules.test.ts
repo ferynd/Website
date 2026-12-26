@@ -219,6 +219,16 @@ describe('per-namespace participant/non-participant smoke matrix', () => {
     const outsider = testEnv.authenticatedContext('outsider-uid', { email_verified: true });
     await assertSucceeds(getDoc(doc(participant.firestore(), 'artifacts/trip-planner/planners/planner1')));
     await assertFails(getDoc(doc(outsider.firestore(), 'artifacts/trip-planner/planners/planner1')));
+    const participantList = await assertSucceeds(getDocs(query(
+      collection(participant.firestore(), 'artifacts/trip-planner/planners'),
+      where('participantUids', 'array-contains', 'participant-uid'),
+    )));
+    if (participantList.size !== 1) throw new Error(`expected participant planner list, got ${participantList.size}`);
+    const outsiderList = await assertSucceeds(getDocs(query(
+      collection(outsider.firestore(), 'artifacts/trip-planner/planners'),
+      where('participantUids', 'array-contains', 'outsider-uid'),
+    )));
+    if (outsiderList.size !== 0) throw new Error(`expected empty outsider planner list, got ${outsiderList.size}`);
   });
 
   it('Date Night: participant can read the couple doc, non-participant cannot', async () => {

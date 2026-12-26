@@ -190,7 +190,7 @@ This React tool lives under **app/tools/trip-planner/** and now mirrors the Trip
 - **Authentication:** Reuses the existing Firebase Auth configuration so users sign in with the same credentials they already use for Trip Cost.
 - **Realtime Firestore:** Planner metadata, scheduled events, activity ideas, and audit history are stored under `artifacts/trip-planner/**`. Helper modules (`lib/firebase.ts`, `lib/db.ts`, `lib/image.ts`) encapsulate Firebase initialization, typed collection builders, and client-side uploads.
 - **State management:** `PlanContext.tsx` subscribes to the planner, events, ideas, and changelog collections, exposing CRUD helpers and utilities for uploads, audit logging, and computed day schedules.
-- **Timeline UI:** A drag-to-move, resize-to-adjust grid that renders itinerary items across days with customizable increments.
+- **Timeline UI:** A drag-to-move, resize-to-adjust grid that renders itinerary items across days with customizable increments. Create, edit, drag, display, and daily recurrence all use the planner timezone, including DST gaps and overnight end times.
 - **Idea Library:** Side panel for searching curated activities and injecting them into the schedule.
 - **Settings & Map Preview:** Controls for timeline cadence, timezone, and a placeholder map area that will eventually stream Leaflet + OSM tiles.
 

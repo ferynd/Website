@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { CalendarClock, Settings, Plus } from 'lucide-react';
 import { getDocs, limit, orderBy, query, serverTimestamp, setDoc } from 'firebase/firestore';
@@ -16,6 +16,7 @@ import PlannerSettingsPanel from './components/PlannerSettings';
 import ActivityIdeasPanel from './components/ActivityIdeasPanel';
 import MapPanel from './components/MapPanel';
 import AddItemModal from './components/AddItemModal';
+import ParticipantsPanel from './components/ParticipantsPanel';
 import { PlanProvider, usePlan } from './PlanContext';
 import type {
   AddItemMode,
@@ -34,10 +35,15 @@ import {
   DEFAULT_VISIBLE_HOURS,
   DEFAULT_TIMEZONE,
   INCREMENTS,
+  PLANNER_TIMEZONES,
 } from './lib/config';
+import { derivePlannerDays } from './lib/plannerDays';
+import { expandDailyRecurrence } from './lib/recurrence';
+import { writeTargetsCurrentPlanner } from './lib/plannerLocalState';
 import { auth, isAdmin as isAdminUser } from './lib/firebase';
 import { computeIdeaSlot } from './lib/scheduling';
 import { plannerChangelogCol } from './lib/db';
+import { ambiguousChoiceForInstant, utcIsoToZonedParts } from './lib/zonedTime';
 
 /* ------------------------------------------------------------ */
 /* CONFIGURATION: changelog fetch behavior                      */
@@ -264,6 +270,9 @@ const TripPlannerShell = () => {
     user,
     authLoading,
     planner,
+    plannerId,
+    planners,
+    plannersReady,
     events,
     activityIdeas,
     daySchedules,
@@ -282,6 +291,11 @@ const TripPlannerShell = () => {
     getAdminTripsList,
     createLinkedCostTracker,
     createPlannerAndSelect,
+    selectPlanner,
+    addParticipant,
+    updateParticipant,
+    deleteParticipant,
+    isAdmin,
   } = usePlan();
 
   const [showAuth, setShowAuth] = useState(false);
@@ -305,18 +319,34 @@ const TripPlannerShell = () => {
   const [plannerName, setPlannerName] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [plannerTimezone, setPlannerTimezone] = useState(DEFAULT_TIMEZONE);
   const [showAuditLog, setShowAuditLog] = useState(false);
+  const plannerIdentityRef = useRef<string | null>(null);
+  const modalPlannerIdRef = useRef<string | null>(null);
 
   useEffect(() => {
+    const nextPlannerId = planner?.id ?? null;
+    const derived = planner ? derivePlannerDays(planner) : { dayOrder: [] as string[] };
+    const dayIds = derived.dayOrder.length > 0 ? derived.dayOrder : daySchedules.map((schedule) => schedule.dayId);
+    if (plannerIdentityRef.current !== nextPlannerId) {
+      plannerIdentityRef.current = nextPlannerId;
+      setActiveDayId(dayIds[0] ?? null);
+      setAddModalOpen(false);
+      setModalDayId(null);
+      setEditingEvent(null);
+      setPrefillIdea(undefined);
+      setShowSettingsPanel(false);
+      setShowAuditLog(false);
+      return;
+    }
     if (!planner) {
       setActiveDayId(null);
       return;
     }
-    if (activeDayId) return;
-    const firstDay = planner.dayOrder?.[0] ?? daySchedules[0]?.dayId ?? null;
-    if (firstDay) {
-      setActiveDayId(firstDay);
-    }
+    if (activeDayId && dayIds.includes(activeDayId)) return;
+    setActiveDayId(dayIds[0] ?? null);
+    setAddModalOpen(false);
+    setEditingEvent(null);
   }, [planner, daySchedules, activeDayId]);
 
   const isAdminUserFlag = user ? isAdminUser(user) : false;
@@ -356,11 +386,12 @@ const TripPlannerShell = () => {
 
   const plannerWithDays: Planner | null = useMemo(() => {
     if (!planner) return null;
+    const derived = derivePlannerDays(planner);
     const derivedDayOrder =
-      planner.dayOrder && planner.dayOrder.length > 0
-        ? planner.dayOrder
+      derived.dayOrder.length > 0
+        ? derived.dayOrder
         : daySchedules.map((schedule) => schedule.dayId);
-    const derivedDays: Record<string, PlannerDay> = { ...(planner.days ?? {}) };
+    const derivedDays: Record<string, PlannerDay> = { ...derived.days };
     for (const schedule of daySchedules) {
       if (!derivedDays[schedule.dayId]) {
         derivedDays[schedule.dayId] = {
@@ -422,12 +453,13 @@ const TripPlannerShell = () => {
   }, [signOut]);
 
   const openAddItemModal = useCallback((dayId: string, mode: AddItemMode, idea?: Idea) => {
+    modalPlannerIdRef.current = plannerId;
     setModalDayId(dayId);
     setAddModalMode(mode);
     setEditingEvent(null);
     setPrefillIdea(idea);
     setAddModalOpen(true);
-  }, []);
+  }, [plannerId]);
 
   const closeAddItemModal = useCallback(() => {
     setAddModalOpen(false);
@@ -437,60 +469,56 @@ const TripPlannerShell = () => {
 
   const deriveRecurrenceEvents = useCallback(
     (draft: PlannerEventDraft): PlannerEvent[] => {
-      if (!plannerWithDays?.dayOrder?.length) {
-        return [buildEventFromDraft(draft)];
-      }
-      const eventsToPersist: PlannerEvent[] = [];
-      const shouldApplyGroup = draft.recurrence.mode !== 'none';
+      const dayOrder = plannerWithDays?.dayOrder ?? [];
+      const days = plannerWithDays?.days ?? {};
+      const timeZone = draft.timezone;
+      const startParts = utcIsoToZonedParts(draft.start, timeZone);
+      const endParts = utcIsoToZonedParts(draft.end, timeZone);
+      const fallbackDate = days[draft.dayId]?.date ?? startParts.date;
+      const occurrences = expandDailyRecurrence({
+        dayId: draft.dayId,
+        dayOrder: dayOrder.length > 0 ? dayOrder : [draft.dayId],
+        days: Object.keys(days).length > 0 ? days : { [draft.dayId]: { id: draft.dayId, date: fallbackDate } },
+        startTime: startParts.time,
+        endTime: endParts.time,
+        timeZone,
+        recurrence: draft.recurrence,
+        startAmbiguous: ambiguousChoiceForInstant(startParts.date, startParts.time, timeZone, draft.start),
+        endAmbiguous: ambiguousChoiceForInstant(endParts.date, endParts.time, timeZone, draft.end),
+        preserveStart: draft.start,
+        preserveEnd: draft.end,
+      });
+      const shouldApplyGroup = draft.recurrence.mode !== 'none' && occurrences.length > 1;
       const groupId = shouldApplyGroup ? crypto.randomUUID() : undefined;
-      const baseEvent = groupId ? { ...buildEventFromDraft(draft), groupId } : buildEventFromDraft(draft);
-      eventsToPersist.push(baseEvent);
-      const startIndex = plannerWithDays.dayOrder.findIndex((dayId) => dayId === draft.dayId);
-      if (startIndex < 0) {
-        return eventsToPersist;
-      }
-      if (draft.recurrence.mode === 'none') {
-        return eventsToPersist;
-      }
-      const timePortionStart = draft.start.split('T')[1] ?? '';
-      const timePortionEnd = draft.end.split('T')[1] ?? '';
-      const totalRepeats =
-        draft.recurrence.mode === 'daily-count'
-          ? draft.recurrence.count
-          : plannerWithDays.dayOrder.length - startIndex;
-      for (let offset = 1; offset < totalRepeats; offset++) {
-        const dayRef = plannerWithDays.dayOrder[startIndex + offset];
-        if (!dayRef) break;
-        const dayMeta = plannerWithDays.days?.[dayRef];
-        if (!dayMeta) continue;
-        const startIso = new Date(`${dayMeta.date}T${timePortionStart || '00:00'}`).toISOString();
-        const endIso = new Date(`${dayMeta.date}T${timePortionEnd || '00:00'}`).toISOString();
+      return occurrences.map((occurrence) => {
         const recurringDraft: PlannerEventDraft = {
           ...draft,
-          dayId: dayRef,
-          start: startIso,
-          end: endIso,
+          dayId: occurrence.dayId,
+          start: occurrence.start,
+          end: occurrence.end,
         };
-        const recurringEvent = groupId
-          ? { ...buildEventFromDraft(recurringDraft), groupId }
-          : buildEventFromDraft(recurringDraft);
-        eventsToPersist.push(recurringEvent);
-      }
-      return eventsToPersist;
+        const event = buildEventFromDraft(recurringDraft);
+        return groupId ? { ...event, groupId } : event;
+      });
     },
     [plannerWithDays],
   );
 
   const handleEditEvent = useCallback((event: PlannerEvent) => {
+    modalPlannerIdRef.current = plannerId;
     setModalDayId(event.dayId);
     setAddModalMode(event.type);
     setEditingEvent(event);
     setAddModalOpen(true);
-  }, []);
+  }, [plannerId]);
 
   const handleAddItemSubmit = useCallback(
     async (draft: PlannerEventDraft, options?: { applyToSeries?: boolean }) => {
       try {
+        if (!writeTargetsCurrentPlanner(plannerId, modalPlannerIdRef.current)) {
+          closeAddItemModal();
+          return;
+        }
         if (editingEvent) {
           const metadata = draft.metadata ?? {};
           type PlannerEventEditPatch = {
@@ -532,6 +560,7 @@ const TripPlannerShell = () => {
             groupId: editingEvent.groupId,
             detachFromSeries,
           });
+          closeAddItemModal();
           return;
         }
 
@@ -550,8 +579,10 @@ const TripPlannerShell = () => {
             await addBlock(event);
           }
         }
-      } finally {
         closeAddItemModal();
+      } catch (error) {
+        console.error('Failed to save itinerary item', error);
+        throw error;
       }
     },
     [
@@ -561,6 +592,7 @@ const TripPlannerShell = () => {
       closeAddItemModal,
       deriveRecurrenceEvents,
       editingEvent,
+      plannerId,
       updateEvent,
     ],
   );
@@ -568,6 +600,7 @@ const TripPlannerShell = () => {
   const handleDeleteEvent = useCallback(
     async (applySeries?: boolean) => {
       if (!editingEvent) return;
+      if (!writeTargetsCurrentPlanner(plannerId, modalPlannerIdRef.current)) return;
       try {
         await deleteEvent(editingEvent.id, {
           applyToSeries: Boolean(applySeries && editingEvent.groupId),
@@ -577,7 +610,7 @@ const TripPlannerShell = () => {
         closeAddItemModal();
       }
     },
-    [closeAddItemModal, deleteEvent, editingEvent],
+    [closeAddItemModal, deleteEvent, editingEvent, plannerId],
   );
 
   const handleCreateOrLink = useCallback(async () => {
@@ -639,6 +672,7 @@ const TripPlannerShell = () => {
           start: event.start,
           end: event.end,
         })),
+        timeZone: settings.timezone,
       });
 
       const event: PlannerEvent = {
@@ -683,8 +717,9 @@ const TripPlannerShell = () => {
           name: trimmedName,
           startDate,
           endDate,
-          timezone: DEFAULT_TIMEZONE,
+          timezone: plannerTimezone,
           ownerUid: user.uid,
+          ownerDisplayName: user.displayName ?? user.email ?? 'Owner',
         });
         setPlannerName('');
         setStartDate('');
@@ -699,6 +734,7 @@ const TripPlannerShell = () => {
       createPlannerAndSelect,
       endDate,
       plannerName,
+      plannerTimezone,
       setActiveDayId,
       startDate,
       user,
@@ -718,6 +754,22 @@ const TripPlannerShell = () => {
         <Nav />
         <section className="container-tight py-16 sm:py-24">
           <p className="text-center text-text-2">Checking authentication…</p>
+        </section>
+      </main>
+    );
+  }
+
+  if (user && !plannersReady) {
+    return (
+      <main className="bg-bg text-text min-h-dvh">
+        <Nav />
+        <section className="container-tight py-16 sm:py-24">
+          <div className="mb-8 flex justify-end">
+            <Button variant="ghost" onClick={handleSignOut}>
+              Sign out
+            </Button>
+          </div>
+          <p className="text-center text-text-2">Loading planners…</p>
         </section>
       </main>
     );
@@ -745,11 +797,48 @@ const TripPlannerShell = () => {
     );
   }
 
-  if (!plannerWithDays) {
+  if (plannerId && !planner && !showCreatePlanner) {
     return (
       <main className="bg-bg text-text min-h-dvh">
         <Nav />
         <section className="container-tight py-16 sm:py-24">
+          <div className="mb-8 flex justify-end">
+            <Button variant="ghost" onClick={handleSignOut}>
+              Sign out
+            </Button>
+          </div>
+          <p className="text-center text-text-2">Loading planner…</p>
+        </section>
+      </main>
+    );
+  }
+
+  if (!plannerWithDays || showCreatePlanner) {
+    return (
+      <main className="bg-bg text-text min-h-dvh">
+        <Nav />
+        <section className="container-tight py-16 sm:py-24">
+          <div className="mb-8 flex justify-end">
+            <Button variant="ghost" onClick={handleSignOut}>
+              Sign out
+            </Button>
+          </div>
+          {planners.length > 0 && !showCreatePlanner && (
+            <div className="mx-auto mb-8 max-w-xl rounded-xl3 border border-border bg-surface-1/80 p-6">
+              <Select
+                label="Open planner"
+                value=""
+                onChange={(event) => selectPlanner(event.target.value || null)}
+              >
+                <option value="">Choose a planner</option>
+                {planners.map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
           {!showCreatePlanner ? (
             <div className="mx-auto max-w-xl rounded-xl3 border border-border bg-surface-1/80 p-10 text-center shadow-xl">
               <h1 className="text-3xl font-semibold">Let&rsquo;s start a new planner</h1>
@@ -800,6 +889,17 @@ const TripPlannerShell = () => {
                     required
                   />
                 </div>
+                <Select
+                  label="Planner timezone"
+                  value={plannerTimezone}
+                  onChange={(event) => setPlannerTimezone(event.target.value)}
+                >
+                  {PLANNER_TIMEZONES.map((zone) => (
+                    <option key={zone} value={zone}>
+                      {zone.replace('_', ' ')}
+                    </option>
+                  ))}
+                </Select>
                 <div className="flex flex-col gap-4 sm:flex-row sm:justify-end">
                   <Button type="submit" variant="primary" className="w-full sm:w-auto">
                     Create Planner
@@ -856,6 +956,28 @@ const TripPlannerShell = () => {
           >
             <Settings size={16} />
             Settings
+          </Button>
+          <Select
+            aria-label="Switch planner"
+            value={plannerWithDays.id}
+            onChange={(event) => selectPlanner(event.target.value)}
+          >
+            {planners.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.name}
+              </option>
+            ))}
+          </Select>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setAddModalOpen(false);
+              setEditingEvent(null);
+              setModalDayId(null);
+              setShowCreatePlanner(true);
+            }}
+          >
+            New planner
           </Button>
           <div className="ml-auto flex items-center gap-3">
             {isAdminUserFlag && (
@@ -929,6 +1051,13 @@ const TripPlannerShell = () => {
               onScheduleIdea={(dayId, idea) => scheduleIdeaDirectly(dayId, idea)}
             />
             <PlannerSettingsPanel settings={settings} onChange={updatePlanSettings} />
+            <ParticipantsPanel
+              planner={plannerWithDays}
+              canManage={Boolean(user && (isAdmin || plannerWithDays.ownerUid === user.uid))}
+              onAdd={(name, uid) => addParticipant(name, undefined, uid)}
+              onRename={updateParticipant}
+              onRemove={deleteParticipant}
+            />
           </div>
         </div>
       </section>

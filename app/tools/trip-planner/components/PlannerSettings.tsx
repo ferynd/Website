@@ -4,21 +4,7 @@ import { useMemo } from 'react';
 import { Settings } from 'lucide-react';
 import Select from '@/components/Select';
 import type { PlannerSettings as PlannerSettingsType } from '../lib/types';
-import { INCREMENTS } from '../lib/config';
-
-/* ------------------------------------------------------------ */
-/* CONFIGURATION: timezones list & hour bounds validation        */
-/* ------------------------------------------------------------ */
-const TIMEZONES = [
-  'America/New_York',
-  'America/Chicago',
-  'America/Denver',
-  'America/Los_Angeles',
-  'Europe/London',
-  'Europe/Paris',
-  'Asia/Tokyo',
-  'Australia/Sydney',
-] as const;
+import { INCREMENTS, PLANNER_TIMEZONES } from '../lib/config';
 
 interface PlannerSettingsProps {
   settings: PlannerSettingsType;
@@ -97,7 +83,7 @@ export default function PlannerSettings({ settings, onChange }: PlannerSettingsP
         </div>
 
         <Select label="Timezone" value={settings.timezone} onChange={handleTimezoneChange}>
-          {TIMEZONES.map((zone) => (
+          {PLANNER_TIMEZONES.map((zone) => (
             <option key={zone} value={zone}>
               {zone.replace('_', ' ')}
             </option>

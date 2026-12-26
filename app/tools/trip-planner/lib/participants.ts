@@ -1,12 +1,28 @@
 import type { PlannerParticipant } from './types';
 
+const seedParticipants = (
+  participants: PlannerParticipant[] | undefined,
+  participantUids: string[] | undefined,
+  ownerUid?: string,
+): PlannerParticipant[] => {
+  if (participants && participants.length > 0) {
+    return participants;
+  }
+  return (participantUids ?? []).map((uid) => ({
+    uid,
+    displayName: uid === ownerUid ? 'Owner' : uid,
+    role: uid === ownerUid ? 'owner' : 'editor',
+  }));
+};
+
 export function addPlannerParticipant(
   participants: PlannerParticipant[] | undefined,
   participantUids: string[] | undefined,
   participant: PlannerParticipant,
+  ownerUid?: string,
 ): { participants: PlannerParticipant[]; participantUids: string[] } {
-  const current = participants ?? [];
-  if (current.some((row) => row.uid === participant.uid)) {
+  const current = seedParticipants(participants, participantUids, ownerUid);
+  if (current.some((row) => row.uid === participant.uid) || (participantUids ?? []).includes(participant.uid)) {
     throw new Error('That participant is already on this planner.');
   }
   const nextParticipants = [...current, participant];

@@ -2,6 +2,13 @@
 /* CONFIGURATION: scheduling defaults for idea placement logic  */
 /* ------------------------------------------------------------ */
 
+import {
+  addZonedMinutes,
+  durationMinutes,
+  snapIsoToZonedIncrement,
+  zonedLocalToUtcIso,
+} from './zonedTime';
+
 export interface IdeaSchedulingInput {
   dayDate: string;
   visibleStartHour: number;
@@ -9,6 +16,7 @@ export interface IdeaSchedulingInput {
   incrementMinutes: number;
   durationMinutes: number;
   existingEvents: Array<{ start: string; end: string }>;
+  timeZone: string;
 }
 
 export interface IdeaSchedulingResult {
@@ -16,23 +24,27 @@ export interface IdeaSchedulingResult {
   end: Date;
 }
 
-const MINUTES_IN_MS = 60000;
+const toDaytime = (dayDate: string, hour: number, minute: number, timeZone: string) =>
+  zonedLocalToUtcIso(
+    dayDate,
+    `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
+    timeZone,
+    { nonexistent: 'next' },
+  );
 
-const toDaytime = (dayDate: string, hour: number, minute: number) =>
-  new Date(`${dayDate}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00`);
-
-const clampToIncrement = (value: Date, incrementMinutes: number, roundUp = false) => {
-  const result = new Date(value.getTime());
-  const minutes = result.getMinutes();
-  const remainder = minutes % incrementMinutes;
-  if (remainder === 0) {
-    result.setSeconds(0, 0);
-    return result;
+const clampToIncrement = (iso: string, incrementMinutes: number, timeZone: string, roundUp = false) => {
+  if (!roundUp) {
+    return snapIsoToZonedIncrement(iso, timeZone, incrementMinutes);
   }
-  const adjustment = roundUp ? incrementMinutes - remainder : -remainder;
-  result.setMinutes(minutes + adjustment, 0, 0);
-  return result;
+  const snapped = snapIsoToZonedIncrement(iso, timeZone, incrementMinutes);
+  if (new Date(snapped).getTime() >= new Date(iso).getTime()) {
+    return snapped;
+  }
+  return addZonedMinutes(snapped, incrementMinutes, timeZone);
 };
+
+const addElapsedMinutes = (iso: string, minutes: number) =>
+  new Date(new Date(iso).getTime() + minutes * 60_000).toISOString();
 
 /**
  * Computes the best-effort start/end timestamps for scheduling an idea on a given day.
@@ -46,61 +58,58 @@ export const computeIdeaSlot = ({
   visibleStartHour,
   visibleEndHour,
   incrementMinutes,
-  durationMinutes,
+  durationMinutes: slotDuration,
   existingEvents,
+  timeZone,
 }: IdeaSchedulingInput): IdeaSchedulingResult => {
-  const limit = toDaytime(dayDate, visibleEndHour, 0);
-  let cursor = clampToIncrement(toDaytime(dayDate, visibleStartHour, 0), incrementMinutes);
+  const limitIso = toDaytime(dayDate, visibleEndHour, 0, timeZone);
+  let cursorIso = clampToIncrement(toDaytime(dayDate, visibleStartHour, 0, timeZone), incrementMinutes, timeZone);
   const sortedEvents = [...existingEvents]
     .map((event) => ({
-      start: new Date(event.start),
-      end: new Date(event.end),
+      start: event.start,
+      end: event.end,
     }))
-    .sort((a, b) => a.start.getTime() - b.start.getTime());
+    .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
 
-  let latestExistingEndSnapped = cursor;
+  let latestExistingEndSnapped = cursorIso;
 
   for (const existing of sortedEvents) {
-    const existingStart = existing.start;
-    const existingEnd = existing.end;
-
-    if (existingEnd.getTime() > latestExistingEndSnapped.getTime()) {
-      latestExistingEndSnapped = clampToIncrement(existingEnd, incrementMinutes, true);
+    if (new Date(existing.end).getTime() > new Date(latestExistingEndSnapped).getTime()) {
+      latestExistingEndSnapped = clampToIncrement(existing.end, incrementMinutes, timeZone, true);
     }
 
-    if (existingEnd <= cursor) {
+    if (new Date(existing.end).getTime() <= new Date(cursorIso).getTime()) {
       continue;
     }
 
-    if (existingStart > cursor) {
-      const gapMinutes = (existingStart.getTime() - cursor.getTime()) / MINUTES_IN_MS;
-      if (gapMinutes >= durationMinutes) {
+    if (new Date(existing.start).getTime() > new Date(cursorIso).getTime()) {
+      const gapMinutes = durationMinutes(cursorIso, existing.start);
+      if (gapMinutes >= slotDuration) {
         break;
       }
     }
 
-    cursor = clampToIncrement(existingEnd, incrementMinutes, true);
-    if (cursor >= limit) {
+    cursorIso = clampToIncrement(existing.end, incrementMinutes, timeZone, true);
+    if (new Date(cursorIso).getTime() >= new Date(limitIso).getTime()) {
       break;
     }
   }
 
-  let startDate = cursor;
-  let endDate = new Date(startDate.getTime() + durationMinutes * MINUTES_IN_MS);
+  let startIso = cursorIso;
+  let endIso = addElapsedMinutes(startIso, slotDuration);
 
-  if (cursor >= limit && sortedEvents.length > 0) {
-    startDate = latestExistingEndSnapped;
-    endDate = new Date(startDate.getTime() + durationMinutes * MINUTES_IN_MS);
-  } else if (endDate > limit) {
-    endDate = clampToIncrement(limit, incrementMinutes, false);
-    startDate = new Date(endDate.getTime() - durationMinutes * MINUTES_IN_MS);
-    const visibleStart = toDaytime(dayDate, visibleStartHour, 0);
-    if (startDate < visibleStart) {
-      startDate = clampToIncrement(visibleStart, incrementMinutes);
-      endDate = new Date(startDate.getTime() + durationMinutes * MINUTES_IN_MS);
+  if (new Date(cursorIso).getTime() >= new Date(limitIso).getTime() && sortedEvents.length > 0) {
+    startIso = latestExistingEndSnapped;
+    endIso = addElapsedMinutes(startIso, slotDuration);
+  } else if (new Date(endIso).getTime() > new Date(limitIso).getTime()) {
+    endIso = clampToIncrement(limitIso, incrementMinutes, timeZone, false);
+    startIso = addElapsedMinutes(endIso, -slotDuration);
+    const visibleStart = toDaytime(dayDate, visibleStartHour, 0, timeZone);
+    if (new Date(startIso).getTime() < new Date(visibleStart).getTime()) {
+      startIso = clampToIncrement(visibleStart, incrementMinutes, timeZone);
+      endIso = addElapsedMinutes(startIso, slotDuration);
     }
   }
 
-  return { start: startDate, end: endDate };
+  return { start: new Date(startIso), end: new Date(endIso) };
 };
-
