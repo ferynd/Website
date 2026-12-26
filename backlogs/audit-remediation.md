@@ -91,9 +91,10 @@ For “continue implementing fixes,” “continue audit remediation,” or “c
 
 ## WAVE 4 — Tool correctness
 
-- [ ] **AR-13 Correct Trip Planner timezone, recurrence, and planner-local state.** Findings F-075–F-079 and related scheduling/storage risks. Use one zoned-time contract for create/edit/drag/display/recurrence and preserve occurrence-relative dates.
+- [p] **AR-13 Correct Trip Planner timezone, recurrence, and planner-local state.** Findings F-075–F-079 and related scheduling/storage risks. Use one zoned-time contract for create/edit/drag/display/recurrence and preserve occurrence-relative dates.
   - **Depends:** AR-18 time/browser tests.
   - **Accept:** different browser zones produce the same intended instant; series edits preserve distinct occurrences; DST/cross-midnight/planner-switch/concurrency tests pass.
+  > pushed — planner-timezone instants, occurrence-relative series edits, DST/overnight handling, planner-switch reset, participant UI, and listener retry for a newly created planner; F-078 stays AR-10; no rules deploy; checks: lint, ci:docs, ci:contract, unit 2414, CalorieTracker 1269, api 46, rules 230, build, Playwright public 18 / auth 42 / concurrency 16; commit: `2a68dbf`; PR: #279
 
 - [ ] **AR-14 Protect Nutrition Tracker date, identity, historical values, and concurrent logs.** Findings F-098–F-106. Bind delayed saves to captured date/user, use collision-safe food identity/rename, support guest upgrade, preserve exact historical exercise, add revision-safe daily writes, and correct precision/timezone/CSV handling.
   - **Depends:** AR-06; AR-08 where identity migration applies.
