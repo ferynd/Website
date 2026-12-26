@@ -64,7 +64,7 @@ test.describe('Transcriber recovery and preservation defaults', () => {
   test('default context is empty and silence/suppression stay off', async ({ page }) => {
     await openAdminTranscriber(page);
     await expect(page.getByText(/this tab only/i)).toBeVisible();
-    await expect(page.locator('textarea')).toHaveValue('');
+    await expect(page.locator('textarea[rows="3"]')).toHaveValue('');
     await expect(page.getByText(/does not assume speaker names, genders, or roles/i)).toBeVisible();
 
     await page.getByRole('button', { name: 'Settings' }).click();
@@ -76,12 +76,14 @@ test.describe('Transcriber recovery and preservation defaults', () => {
     await mockTranscriberApis(page, 'hang');
     await openAdminTranscriber(page);
     await page.getByLabel(/Skip cleanup/i).check();
-    await page.locator('input[type="file"]').setInputFiles({
+    await page.getByRole('button', { name: 'Choose File' }).setInputFiles({
       name: 'clip.wav',
       mimeType: 'audio/wav',
       buffer: tinyWav(),
     });
-    await page.getByRole('button', { name: 'Transcribe' }).click();
+    const transcribe = page.getByRole('button', { name: 'Transcribe' });
+    await transcribe.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
+    await transcribe.click();
     await expect(page.getByRole('button', { name: 'Cancel run' })).toBeVisible();
     await page.getByRole('button', { name: 'Cancel run' }).click();
     await expect(page.getByRole('heading', { name: 'Run cancelled' })).toBeVisible();
@@ -92,12 +94,14 @@ test.describe('Transcriber recovery and preservation defaults', () => {
     await mockTranscriberApis(page, 'ok');
     await openAdminTranscriber(page);
     await page.getByLabel(/Skip cleanup/i).check();
-    await page.locator('input[type="file"]').setInputFiles({
+    await page.getByRole('button', { name: 'Choose File' }).setInputFiles({
       name: 'clip.wav',
       mimeType: 'audio/wav',
       buffer: tinyWav(),
     });
-    await page.getByRole('button', { name: 'Transcribe' }).click();
+    const transcribe = page.getByRole('button', { name: 'Transcribe' });
+    await transcribe.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
+    await transcribe.click();
     await expect(page.getByRole('heading', { name: 'Transcript' })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText(/not saved after this tab closes/i)).toBeVisible();
 

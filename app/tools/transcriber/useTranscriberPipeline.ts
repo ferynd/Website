@@ -391,7 +391,7 @@ export function useTranscriberPipeline() {
    * classification stage from these (never transcription or cleanup). */
   const classificationInputRef = useRef<ClassificationInput | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const preSuppressionSegmentsRef = useRef<TaggedTranscriptSegment[]>([]);
+  const preSuppressionSegmentsRef = useRef<TranscriptSegment[]>([]);
   const signalAborted = () => Boolean(abortRef.current?.signal.aborted);
 
   const startTimer = useCallback(() => {
@@ -1879,7 +1879,10 @@ export function useTranscriberPipeline() {
     if (removed.length === 0) return;
     setState((s) => {
       if (!s.suppressionReport?.removedSegments?.length) return s;
-      const restored = restoreSuppressedSegments(s.cleanedSegments, s.suppressionReport.removedSegments);
+      const restored = restoreSuppressedSegments(
+        s.cleanedSegments,
+        s.suppressionReport.removedSegments as TaggedTranscriptSegment[],
+      );
       const settings = readTranscriberSettings();
       let turnBlocks = s.turnBlocks;
       let cleanedText = s.cleanedText;

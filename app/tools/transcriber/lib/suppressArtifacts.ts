@@ -195,10 +195,7 @@ export function suppressArtifacts(
 }
 
 /** Reinserts previously suppressed segments into a cleaned segment list without rerunning ASR. */
-export function restoreSuppressedSegments(
-  cleaned: TranscriptSegment[],
-  removed: TranscriptSegment[],
-): TranscriptSegment[] {
+export function restoreSuppressedSegments<T extends TranscriptSegment>(cleaned: T[], removed: T[]): T[] {
   if (removed.length === 0) return cleaned;
   return [...cleaned, ...removed].sort((a, b) => a.start - b.start || a.end - b.end);
 }

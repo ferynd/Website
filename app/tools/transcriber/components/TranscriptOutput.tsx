@@ -75,6 +75,7 @@ function TranscriptSection({
   filename,
   defaultOpen,
   note,
+  onDownloaded,
 }: {
   title: string;
   text: string;

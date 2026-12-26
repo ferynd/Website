@@ -94,11 +94,11 @@ function TranscriberShell({ user }: { user: User }) {
       <Nav />
       <section className="container-tight py-12 sm:py-20 space-y-8">
         <header className="space-y-3">
-          <div className="flex items-start justify-between gap-4">
-            <h1 className="text-4xl sm:text-5xl font-semibold bg-gradient-to-r from-accent to-purple text-transparent bg-clip-text">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <h1 className="min-w-0 text-4xl sm:text-5xl font-semibold bg-gradient-to-r from-accent to-purple text-transparent bg-clip-text">
               Transcriber
             </h1>
-            <div className="flex items-center gap-2 flex-shrink-0">
+            <div className="flex items-center gap-2">
               <Button
                 variant="ghost"
                 size="sm"
