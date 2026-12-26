@@ -38,7 +38,7 @@ import {
   OPENAI_CHUNK_OVERLAP_SECONDS,
   WAV_PCM16_MONO_16K_BYTES_PER_SECOND,
 } from './constants';
-import { decodeToMono16k, sliceMonoSamples } from './decodeAudioMono16k';
+import { decodeToMono16k, viewMonoSamples } from './decodeAudioMono16k';
 import { concatenateKeptSamples } from './keptSamples';
 import {
   buildKeptTimeline,
@@ -85,17 +85,17 @@ export interface PreprocessedOpenAiAudio {
  * memory note in the header) and once per speaker reference clip. A
  * speedFactor <= 1 returns the input unchanged. */
 async function applySpeedFactor(
-  samples: Float32Array<ArrayBuffer>,
+  samples: Float32Array,
   sampleRate: number,
   speedFactor: number,
-): Promise<Float32Array<ArrayBuffer>> {
+): Promise<Float32Array> {
   if (speedFactor <= 1) return samples;
 
   const targetLength = Math.max(1, Math.ceil(samples.length / speedFactor));
   const offlineCtx = new OfflineAudioContext(1, targetLength, sampleRate);
 
   const sourceBuffer = offlineCtx.createBuffer(1, samples.length, sampleRate);
-  sourceBuffer.copyToChannel(samples, 0);
+  sourceBuffer.copyToChannel(samples as Float32Array<ArrayBuffer>, 0);
 
   const source = offlineCtx.createBufferSource();
   source.buffer = sourceBuffer;
@@ -178,7 +178,10 @@ export async function preprocessForOpenAi(
   const encodeChunk = async (index: number): Promise<File> => {
     const chunk = chunks[index];
     if (!chunk) throw new Error(`No planned chunk at index ${index}.`);
-    const slice = sliceMonoSamples(concatenated, sampleRate, chunk.encodeStart * speedFactor, chunk.finalEnd * speedFactor);
+    // View the chunk instead of slice()-copying it. At the default speed
+    // factor of 1, concurrent encoders then share the recording buffer and
+    // only allocate the WAV output already counted by the memory preflight.
+    const slice = viewMonoSamples(concatenated, sampleRate, chunk.encodeStart * speedFactor, chunk.finalEnd * speedFactor);
     const sped = await applySpeedFactor(slice, sampleRate, speedFactor);
     const wavBuffer = encodeWavPcm16(sped, sampleRate);
     return new File([wavBuffer], `${file.name}.chunk-${index + 1}.wav`, { type: 'audio/wav' });

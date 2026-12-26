@@ -891,6 +891,7 @@ export function useTranscriberPipeline() {
                   channelCount: openAiChannels,
                   silenceRemoval: settings.openaiSilenceRemoval,
                   parallelEncodedSlots: settings.openaiParallelChunks,
+                  speedFactor: settings.openaiSpeedFactor,
                 });
                 if (!openAiMemory.ok) throw buildMemoryRefusalAttemptError(openAiMemory.reason, providerId, model);
               }

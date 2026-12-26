@@ -19,6 +19,17 @@ describe('decoded memory preflight', () => {
     expect(threeHour.decodedFloat32Bytes).toBe(MAX_DECODE_DURATION_SECONDS * 16000 * 4);
     expect(threeHour.concatenatedCopyBytes).toBe(0);
     expect(threeHour.downmixCopyBytes).toBe(0);
+    expect(threeHour.encoderPcmBytes).toBe(0);
+    expect(threeHour.peakBytes).toBe(threeHour.decodedFloat32Bytes + threeHour.encodedSlotBytes);
+  });
+
+  it('counts speed-up encoder buffers and still allows the default viewed encode path', () => {
+    const viewed = estimateDecodedPeakMemory({ durationSec: MAX_DECODE_DURATION_SECONDS, speedFactor: 1 });
+    const sped = estimateDecodedPeakMemory({ durationSec: MAX_DECODE_DURATION_SECONDS, speedFactor: 1.25 });
+    expect(viewed.encoderPcmBytes).toBe(0);
+    expect(preflightDecodedMemory({ durationSec: MAX_DECODE_DURATION_SECONDS, speedFactor: 1 }).ok).toBe(true);
+    expect(sped.encoderPcmBytes).toBeGreaterThan(0);
+    expect(sped.peakBytes).toBeGreaterThan(viewed.peakBytes);
   });
 
   it('counts stereo decode channels plus the mono downmix copy', () => {

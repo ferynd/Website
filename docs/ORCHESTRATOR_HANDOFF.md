@@ -62,7 +62,7 @@ The curated catalog stands at 597 profiles on main. Wave 1 imported 4 of 25. Wav
 
 Next, in rough order:
 
-1. AR-12 Transcriber fidelity/memory/cancellation/recovery: PR #278 is open. The multichannel decoded-memory P2 on `077b5c5` is fixed on the same branch. Wait for CI, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. AR-09 remains `[p]` after merge `1a8c948` until rules can enforce member-owned fields.
+1. AR-12 Transcriber fidelity/memory/cancellation/recovery: PR #278 is open. Codex left encoder-memory and history-restore P2s on `32e59d2`; fix those, wait for CI, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. AR-09 remains `[p]` after merge `1a8c948` until rules can enforce member-owned fields.
 2. #60 Part B: parked and approval-gated. ANSWER Q-011 said proceed with changes, not ready for production writes.
 3. Catalog pools: 147 remaining held items, plus pomegranate arils and extra virgin olive oil, and 217 unresolved items after the unresolved-220 pass. Eleven of those 217 are unpublished FNDDS proposals. The 123 branded manifest items need a non-USDA research track.
 4. #61 Part B stays approval-gated. #68 still needs James's approvals for production steps. #71 stays deferred. #82 rules deploy stays gated.
@@ -290,6 +290,7 @@ Append a row at each milestone (PR opened, review sent, review clean, merged). D
 | 2026-12-26 | AR-12 second Codex P2s fixed | #278 | `d0455ae` | Reused the decode-stage mono channel instead of `slice()`-copying it, reset download protection after restoring suppressed phrases, and refused restore when recovery completed with raw output only. Local checks: lint, docs/contract, unit 2371, CalorieTracker 1269, api 46, build, Playwright auth 26. | Wait for CI on the new head, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. |
 | 2026-12-26 | AR-12 multichannel memory P2 | #278 | this branch's head | Codex reviewed `077b5c5` with CI green and left one P2: the decoded-memory preflight ignored stereo/multichannel PCM plus the downmix copy. The fix and regression tests are in progress on the same branch. | Finish the multichannel preflight, re-run checks, push, reply on the review thread. Stop before merge. Do not post `@codex review` from cursor[bot]. |
 | 2026-12-26 | AR-12 multichannel memory P2 fixed | #278 | `7df8a3b` | Probed channel count before decode and counted multichannel PCM plus the downmix copy in the memory preflight. Unknown channel counts budget as stereo. Local checks: lint, docs/contract, unit 2376, CalorieTracker 1269, api 46, build, Playwright auth 26. | Wait for CI on the new head, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. |
+| 2026-12-26 | AR-12 encoder/history P2 follow-up | #278 | this branch's head | Codex reviewed `32e59d2` with CI green and left two P2s: concurrent encoder PCM slices, and declined history-menu restore. Fixes and regression tests are in progress on the same branch. | Finish both P2s, re-run checks, push, reply on the review threads. Stop before merge. Do not post `@codex review` from cursor[bot]. |
 
 ## Logins and setup
 

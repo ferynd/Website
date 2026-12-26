@@ -117,6 +117,18 @@ export async function decodeToMono16k(blob: Blob): Promise<DecodedMonoAudio> {
   }
 }
 
+function monoSampleBounds(
+  samples: Float32Array,
+  sampleRate: number,
+  startSec: number,
+  endSec: number,
+): { startSample: number; endSample: number } {
+  const total = samples.length;
+  const startSample = Math.max(0, Math.min(total, Math.round(startSec * sampleRate)));
+  const endSample = Math.max(startSample, Math.min(total, Math.round(endSec * sampleRate)));
+  return { startSample, endSample };
+}
+
 /** Extracts [startSec, endSec) from decoded mono samples, clamped to the buffer's bounds. */
 export function sliceMonoSamples(
   samples: Float32Array<ArrayBuffer>,
@@ -124,8 +136,22 @@ export function sliceMonoSamples(
   startSec: number,
   endSec: number,
 ): Float32Array<ArrayBuffer> {
-  const total = samples.length;
-  const startSample = Math.max(0, Math.min(total, Math.round(startSec * sampleRate)));
-  const endSample = Math.max(startSample, Math.min(total, Math.round(endSec * sampleRate)));
+  const { startSample, endSample } = monoSampleBounds(samples, sampleRate, startSec, endSec);
   return samples.slice(startSample, endSample);
+}
+
+/**
+ * Returns a view of [startSec, endSec) without allocating a second PCM copy.
+ * Callers that only read the range (WAV encode at speed factor 1) should use
+ * this instead of sliceMonoSamples so concurrent encoders do not each clone
+ * a full chunk while the recording buffer is still live.
+ */
+export function viewMonoSamples(
+  samples: Float32Array,
+  sampleRate: number,
+  startSec: number,
+  endSec: number,
+): Float32Array {
+  const { startSample, endSample } = monoSampleBounds(samples, sampleRate, startSec, endSec);
+  return samples.subarray(startSample, endSample);
 }

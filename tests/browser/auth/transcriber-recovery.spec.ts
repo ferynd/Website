@@ -163,4 +163,49 @@ test.describe('Transcriber recovery and preservation defaults', () => {
     await openTools();
     await expect(page).toHaveURL(/\/tools\/?$/);
   });
+
+  test('declining a history-menu jump keeps the undownloaded transcript on Transcriber', async ({ page }) => {
+    await mockTranscriberApis(page, 'ok');
+    await openAdminTranscriber(page);
+
+    const openNavLink = async (name: string) => {
+      const menu = page.getByRole('button', { name: 'Toggle menu' });
+      if (await menu.isVisible()) {
+        if ((await menu.getAttribute('aria-expanded')) !== 'true') {
+          await menu.click();
+        }
+        await expect(menu).toHaveAttribute('aria-expanded', 'true');
+      }
+      await page.getByRole('link', { name, exact: true }).click();
+    };
+
+    // Same-document stack: Transcriber -> Tools -> Transcriber, then the sentinel.
+    await openNavLink('Tools');
+    await expect(page).toHaveURL(/\/tools\/?$/);
+    await page.getByRole('link', { name: /Transcriber/ }).click();
+    await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+
+    await page.getByLabel(/Skip cleanup/i).check();
+    await page.getByRole('button', { name: 'Choose File' }).setInputFiles({
+      name: 'clip.wav',
+      mimeType: 'audio/wav',
+      buffer: tinyWav(),
+    });
+    const transcribe = page.getByRole('button', { name: 'Transcribe' });
+    await transcribe.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
+    await transcribe.click();
+    await expect(page.getByRole('heading', { name: 'Transcript' })).toBeVisible({ timeout: 20_000 });
+    await expect
+      .poll(async () => page.evaluate(() => Boolean(window.history.state?.transcriberLeaveGuard)))
+      .toBe(true);
+
+    page.once('dialog', async (dialog) => {
+      expect(dialog.type()).toBe('confirm');
+      await dialog.dismiss();
+    });
+    // Skip the sentinel entry the same way a Back-history menu jump would.
+    await page.evaluate(() => window.history.go(-2));
+    await expect(page).toHaveURL(/\/tools\/transcriber/);
+    await expect(page.getByRole('heading', { name: 'Transcript' })).toBeVisible();
+  });
 });

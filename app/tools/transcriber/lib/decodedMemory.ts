@@ -6,7 +6,11 @@
 // Relative imports here deliberately (see note at top of ./settings.ts).
 
 import { AUDIO_MONO_SAMPLE_RATE } from './decodeAudioMono16k';
-import { OPENAI_PARALLEL_CHUNK_REQUESTS, WAV_PCM16_MONO_16K_BYTES_PER_SECOND } from './constants';
+import {
+  OPENAI_CHUNK_MAX_BYTES,
+  OPENAI_PARALLEL_CHUNK_REQUESTS,
+  WAV_PCM16_MONO_16K_BYTES_PER_SECOND,
+} from './constants';
 
 /** Documented maximum recording duration for client-side decode paths. */
 export const MAX_DECODE_DURATION_SECONDS = 3 * 60 * 60;
@@ -37,6 +41,11 @@ export interface DecodedMemoryEstimateInput {
   silenceRemoval?: boolean;
   /** How many encoded chunk/window WAVs may be alive at once. */
   parallelEncodedSlots?: number;
+  /**
+   * OpenAI speed-up factor. The default of 1 encodes from views of the
+   * recording buffer. Values above 1 allocate per-slot render buffers.
+   */
+  speedFactor?: number;
 }
 
 export interface DecodedMemoryEstimate {
@@ -45,6 +54,7 @@ export interface DecodedMemoryEstimate {
   decodedFloat32Bytes: number;
   downmixCopyBytes: number;
   concatenatedCopyBytes: number;
+  encoderPcmBytes: number;
   encodedSlotBytes: number;
   peakBytes: number;
 }
@@ -83,17 +93,25 @@ export function estimateDecodedPeakMemory(input: DecodedMemoryEstimateInput): De
   const concatenatedCopyBytes = input.silenceRemoval ? monoFloat32Bytes : 0;
   const slots = Math.max(1, Math.floor(input.parallelEncodedSlots ?? OPENAI_PARALLEL_CHUNK_REQUESTS));
   const encodedSlotBytes = slots * OPENAI_CHUNK_ENCODE_SLOT_BYTES;
+  const speedFactor = Number.isFinite(input.speedFactor) && (input.speedFactor ?? 1) > 1 ? (input.speedFactor as number) : 1;
+  // PCM16 WAV bytes * 2 = float32 chunk bytes. Speed-up keeps a source copy
+  // and a rendered output alive together for each in-flight encoder.
+  const chunkFloat32Bytes = OPENAI_CHUNK_MAX_BYTES * 2;
+  const encoderPcmBytes =
+    speedFactor > 1 ? slots * (chunkFloat32Bytes + Math.ceil(chunkFloat32Bytes / speedFactor)) : 0;
   // Steady peak is the decoded float32 channels, an optional downmix copy,
-  // an optional silence-trimmed copy, and the in-flight encoded WAV slots.
-  // decodeToMono16k reuses a mono channel buffer instead of slice()-copying
-  // it, and silence-removal-off concatenation reuses that same decode buffer.
-  const peakBytes = decodedFloat32Bytes + downmixCopyBytes + concatenatedCopyBytes + encodedSlotBytes;
+  // an optional silence-trimmed copy, optional speed-up render buffers, and
+  // the in-flight encoded WAV slots. Default-speed encoding views the
+  // recording instead of cloning each chunk, so those views are not counted.
+  const peakBytes =
+    decodedFloat32Bytes + downmixCopyBytes + concatenatedCopyBytes + encoderPcmBytes + encodedSlotBytes;
   return {
     durationSec,
     channelCount,
     decodedFloat32Bytes,
     downmixCopyBytes,
     concatenatedCopyBytes,
+    encoderPcmBytes,
     encodedSlotBytes,
     peakBytes,
   };

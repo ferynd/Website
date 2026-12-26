@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  declinedPopStateRestoreUrl,
   downloadedAfterTranscriptEdit,
   LEAVE_PAGE_CONFIRM_MESSAGE,
+  shouldConfirmHistoryTraverse,
   shouldConfirmInAppNavigation,
   shouldProtectUnload,
+  shouldStepBackAfterAcceptedPopState,
   TAB_LOCAL_CACHE_NOTICE,
   UNDOWNLOADED_RESULT_NOTICE,
 } from '../lib/runRecovery';
@@ -81,6 +84,51 @@ describe('unload and recovery protection', () => {
         nextUrl: 'https://example.test/tools',
         download: true,
       }),
+    ).toBe(false);
+  });
+
+  it('restores the protected Transcriber URL after a declined history-menu jump', () => {
+    expect(
+      declinedPopStateRestoreUrl(
+        'https://example.test/tools/transcriber',
+        'https://example.test/tools',
+      ),
+    ).toBe('https://example.test/tools/transcriber');
+    expect(
+      declinedPopStateRestoreUrl(
+        'https://example.test/tools/transcriber',
+        'https://example.test/tools/transcriber',
+      ),
+    ).toBeNull();
+  });
+
+  it('confirms a history-menu jump that would leave Transcriber', () => {
+    expect(
+      shouldConfirmHistoryTraverse(
+        'https://example.test/tools/transcriber',
+        'https://example.test/tools',
+      ),
+    ).toBe(true);
+    expect(
+      shouldConfirmHistoryTraverse(
+        'https://example.test/tools/transcriber',
+        'https://example.test/tools/transcriber',
+      ),
+    ).toBe(false);
+  });
+
+  it('steps back only when an accepted popstate is still on the sentinel Transcriber entry', () => {
+    expect(
+      shouldStepBackAfterAcceptedPopState(
+        'https://example.test/tools/transcriber',
+        'https://example.test/tools/transcriber',
+      ),
+    ).toBe(true);
+    expect(
+      shouldStepBackAfterAcceptedPopState(
+        'https://example.test/tools/transcriber',
+        'https://example.test/tools',
+      ),
     ).toBe(false);
   });
 });

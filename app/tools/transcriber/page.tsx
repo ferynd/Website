@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
 import { Settings } from 'lucide-react';
 import Nav from '@/components/Nav';
@@ -9,10 +10,13 @@ import AuthForm from '../trip-cost/components/AuthForm';
 import { auth, isAllowedUser } from './lib/firebase';
 import { DEFAULT_CONTEXT_NOTES } from './lib/constants';
 import {
+  declinedPopStateRestoreUrl,
   downloadedAfterTranscriptEdit,
   LEAVE_PAGE_CONFIRM_MESSAGE,
+  shouldConfirmHistoryTraverse,
   shouldConfirmInAppNavigation,
   shouldProtectUnload,
+  shouldStepBackAfterAcceptedPopState,
   TAB_LOCAL_CACHE_NOTICE,
   TRANSCRIBER_LEAVE_GUARD_KEY,
 } from './lib/runRecovery';
@@ -27,7 +31,13 @@ import SettingsModal from './components/SettingsModal';
 import RequirementsPanel from './components/RequirementsPanel';
 import SpeakerProfilesPanel from './components/SpeakerProfilesPanel';
 
+interface HistoryTraverseEvent extends Event {
+  navigationType: string;
+  destination: { url: string };
+}
+
 function TranscriberShell({ user }: { user: User }) {
+  const router = useRouter();
   const { state, run, retryWith, resume, completeWithRawOnly, reclassify, reset, cancel, restoreSuppressed } =
     useTranscriberPipeline();
   // Source of truth for speaker profile metadata + reference clips (Phase 4)
@@ -117,35 +127,74 @@ function TranscriberShell({ user }: { user: User }) {
         event.stopPropagation();
       }
     };
+    const protectedUrl = window.location.href;
     const currentHistoryState =
       window.history.state && typeof window.history.state === 'object' ? window.history.state : {};
-    const guardState = { ...currentHistoryState, [TRANSCRIBER_LEAVE_GUARD_KEY]: true };
     if (!currentHistoryState[TRANSCRIBER_LEAVE_GUARD_KEY]) {
-      window.history.pushState(guardState, '', window.location.href);
+      window.history.pushState(
+        { ...currentHistoryState, [TRANSCRIBER_LEAVE_GUARD_KEY]: true },
+        '',
+        protectedUrl,
+      );
     }
-    const onPopState = () => {
+    const protectedState =
+      window.history.state && typeof window.history.state === 'object'
+        ? { ...window.history.state, [TRANSCRIBER_LEAVE_GUARD_KEY]: true }
+        : { [TRANSCRIBER_LEAVE_GUARD_KEY]: true };
+    let acceptedTraverse = false;
+    const navigationApi = (
+      window as Window & {
+        navigation?: {
+          addEventListener: (type: 'navigate', listener: (event: HistoryTraverseEvent) => void) => void;
+          removeEventListener: (type: 'navigate', listener: (event: HistoryTraverseEvent) => void) => void;
+        };
+      }
+    ).navigation;
+    const onNavigate = (event: HistoryTraverseEvent) => {
+      if (event.navigationType !== 'traverse') return;
+      if (!shouldConfirmHistoryTraverse(protectedUrl, event.destination.url)) return;
+      if (!event.cancelable) return;
       if (window.confirm(LEAVE_PAGE_CONFIRM_MESSAGE)) {
-        window.removeEventListener('popstate', onPopState);
-        window.history.back();
+        acceptedTraverse = true;
         return;
       }
-      const restoredState =
-        window.history.state && typeof window.history.state === 'object' ? window.history.state : {};
-      window.history.pushState(
-        { ...restoredState, [TRANSCRIBER_LEAVE_GUARD_KEY]: true },
-        '',
-        window.location.href,
-      );
+      // Cancel the history-menu jump before the destination URL is applied,
+      // so Transcriber stays mounted with the tab-local transcript.
+      event.preventDefault();
+    };
+    const onPopState = (event: PopStateEvent) => {
+      if (acceptedTraverse) {
+        acceptedTraverse = false;
+        window.removeEventListener('popstate', onPopState, true);
+        return;
+      }
+      if (window.confirm(LEAVE_PAGE_CONFIRM_MESSAGE)) {
+        window.removeEventListener('popstate', onPopState, true);
+        if (shouldStepBackAfterAcceptedPopState(protectedUrl, window.location.href)) {
+          window.history.back();
+        }
+        return;
+      }
+      // History-menu jumps skip the sentinel, so location already describes
+      // the destination. Restore the protected Transcriber entry before
+      // Next.js applies that destination route.
+      event.stopImmediatePropagation();
+      const restoreUrl = declinedPopStateRestoreUrl(protectedUrl, window.location.href) ?? protectedUrl;
+      window.history.pushState(protectedState, '', restoreUrl);
+      const restorePath = `${new URL(restoreUrl).pathname}${new URL(restoreUrl).search}`;
+      router.replace(restorePath);
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     document.addEventListener('click', onClick, true);
-    window.addEventListener('popstate', onPopState);
+    window.addEventListener('popstate', onPopState, true);
+    navigationApi?.addEventListener('navigate', onNavigate);
     return () => {
       window.removeEventListener('beforeunload', onBeforeUnload);
       document.removeEventListener('click', onClick, true);
-      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('popstate', onPopState, true);
+      navigationApi?.removeEventListener('navigate', onNavigate);
     };
-  }, [downloaded, isRunning, state.cleanedText, state.rawText]);
+  }, [downloaded, isRunning, router, state.cleanedText, state.rawText]);
 
   return (
     <main className="bg-bg text-text min-h-dvh">

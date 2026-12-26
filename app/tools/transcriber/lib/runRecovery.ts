@@ -61,3 +61,39 @@ export function shouldConfirmInAppNavigation(input: InAppNavigationInput): boole
 export function buildRecoveryDownloadName(kind: 'raw' | 'cleaned' | 'recovery', stamp: string): string {
   return `transcript-${kind}-${stamp}.txt`;
 }
+
+function sameDocumentUrl(left: string, right: string): boolean {
+  try {
+    const a = new URL(left);
+    const b = new URL(right);
+    return a.origin === b.origin && a.pathname === b.pathname && a.search === b.search;
+  } catch {
+    return left === right;
+  }
+}
+
+/**
+ * After a declined Back/history-menu traversal, restore the protected
+ * Transcriber URL. `window.location` already describes the destination, so
+ * the restore target must be the saved protected entry, not the current href.
+ */
+export function declinedPopStateRestoreUrl(protectedUrl: string, currentUrl: string): string | null {
+  return sameDocumentUrl(protectedUrl, currentUrl) ? null : protectedUrl;
+}
+
+/**
+ * Accepting a sentinel Back leaves the URL on Transcriber, so one more step
+ * is required to actually leave. A history-menu jump has already landed on
+ * the destination and must not step back again.
+ */
+export function shouldStepBackAfterAcceptedPopState(protectedUrl: string, currentUrl: string): boolean {
+  return sameDocumentUrl(protectedUrl, currentUrl);
+}
+
+/**
+ * History-menu traversals can skip the sentinel and land on another route.
+ * Confirm those traversals before the destination URL is applied.
+ */
+export function shouldConfirmHistoryTraverse(protectedUrl: string, destinationUrl: string): boolean {
+  return !sameDocumentUrl(protectedUrl, destinationUrl);
+}
