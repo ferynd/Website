@@ -93,7 +93,7 @@ For “continue implementing fixes,” “continue audit remediation,” or “c
   - **Depends:** AR-18 for browser harness expansion; AR-06 for API contract jobs. **Evidence:** T12, T12A.
   - **Accept:** quiet/repeated-phrase corpus has no unacceptable omissions; default context is neutral; peak memory is measured/bounded; cancellation cleans provider files and retains safe progress; unload/recovery behavior is accurate and tested.
   - **Do not reimplement:** PR #152 closed F-057, F-058, F-062, and F-063.
-  > pushed — Codex P2 follow-up on `32e59d2`: view encoder chunks instead of cloning them, count speed-up buffers, and keep Transcriber mounted when a history-menu jump is declined; checks: lint, docs/contract, unit 2382, CalorieTracker 1269, api 46, build, Playwright auth 28; commit: `5548a6a`; PR: #278
+  > needs follow-up — Codex findings on `0e5eab3`: protect resumable chunks after cancel/fail, and reuse an accepted Back confirmation for the sentinel traversal; commit: `0e5eab3`; PR: #278
 
 ## WAVE 4 — Tool correctness
 

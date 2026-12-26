@@ -24,6 +24,25 @@ describe('unload and recovery protection', () => {
     expect(shouldProtectUnload({ running: false, hasTranscript: true, downloaded: true })).toBe(false);
   });
 
+  it('warns when a cancelled or failed run still has resumable chunks', () => {
+    expect(
+      shouldProtectUnload({
+        running: false,
+        hasTranscript: false,
+        downloaded: false,
+        hasRecoverableWork: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldProtectUnload({
+        running: false,
+        hasTranscript: false,
+        downloaded: false,
+        hasRecoverableWork: false,
+      }),
+    ).toBe(false);
+  });
+
   it('treats a restored transcript as undownloaded again', () => {
     const downloaded = downloadedAfterTranscriptEdit(true, true);
     expect(downloaded).toBe(false);

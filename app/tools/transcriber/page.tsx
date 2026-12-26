@@ -96,6 +96,7 @@ function TranscriberShell({ user }: { user: User }) {
       running: isRunning,
       hasTranscript: Boolean(state.rawText || state.cleanedText),
       downloaded,
+      hasRecoverableWork: Boolean(state.recovery?.resume),
     });
     if (!protect) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -152,6 +153,7 @@ function TranscriberShell({ user }: { user: User }) {
     ).navigation;
     const onNavigate = (event: HistoryTraverseEvent) => {
       if (event.navigationType !== 'traverse') return;
+      if (acceptedTraverse) return;
       if (!shouldConfirmHistoryTraverse(protectedUrl, event.destination.url)) return;
       if (!event.cancelable) return;
       if (window.confirm(LEAVE_PAGE_CONFIRM_MESSAGE)) {
@@ -169,6 +171,7 @@ function TranscriberShell({ user }: { user: User }) {
         return;
       }
       if (window.confirm(LEAVE_PAGE_CONFIRM_MESSAGE)) {
+        acceptedTraverse = true;
         window.removeEventListener('popstate', onPopState, true);
         if (shouldStepBackAfterAcceptedPopState(protectedUrl, window.location.href)) {
           window.history.back();
@@ -194,7 +197,7 @@ function TranscriberShell({ user }: { user: User }) {
       window.removeEventListener('popstate', onPopState, true);
       navigationApi?.removeEventListener('navigate', onNavigate);
     };
-  }, [downloaded, isRunning, router, state.cleanedText, state.rawText]);
+  }, [downloaded, isRunning, router, state.cleanedText, state.rawText, state.recovery]);
 
   return (
     <main className="bg-bg text-text min-h-dvh">

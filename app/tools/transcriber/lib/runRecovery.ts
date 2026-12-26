@@ -18,11 +18,14 @@ export interface UnloadProtectionInput {
   running: boolean;
   hasTranscript: boolean;
   downloaded: boolean;
+  /** Completed chunks/windows kept for Resume after a cancel or failure. */
+  hasRecoverableWork?: boolean;
 }
 
-/** True when leaving the page would lose a running job or an undownloaded result. */
+/** True when leaving the page would lose a running job, resumable chunks, or an undownloaded result. */
 export function shouldProtectUnload(input: UnloadProtectionInput): boolean {
   if (input.running) return true;
+  if (input.hasRecoverableWork) return true;
   return input.hasTranscript && !input.downloaded;
 }
 
