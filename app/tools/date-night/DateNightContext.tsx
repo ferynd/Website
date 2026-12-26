@@ -20,7 +20,6 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
-  type Transaction,
 } from 'firebase/firestore';
 import {
   createUserWithEmailAndPassword,
@@ -38,8 +37,12 @@ import {
   nextCounterValue,
   pendingRolls,
   reviewSlotForUid,
-  reviewsComplete,
 } from './lib/collaborationWrites';
+import {
+  archivePendingRollInTransaction,
+  completePendingRollInTransaction,
+  deleteRollInTransaction,
+} from './lib/pendingPointer';
 import {
   coupleDoc,
   dateDoc,
@@ -323,30 +326,26 @@ export function DateNightProvider({ children }: { children: ReactNode }) {
     });
   }, [couple, rolls, user]);
 
-  const clearPendingPointer = async (tx: Transaction, rollId: string) => {
-    const settingsSnap = await tx.get(settingsDoc());
-    if ((settingsSnap.data() as DateNightSettings | undefined)?.pendingRollId === rollId) {
-      tx.set(settingsDoc(), { pendingRollId: null, updatedAt: serverTimestamp() }, { merge: true });
-    }
-  };
-
   const archivePendingRollWithoutReview = useCallback(async (rollId: string) => {
     requireParticipantAccess(user, couple);
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(rollDoc(rollId));
-      if (!snap.exists()) throw new Error('That pending date no longer exists.');
-      tx.update(rollDoc(rollId), { status: 'archived-no-review', updatedAt: serverTimestamp() });
-      await clearPendingPointer(tx, rollId);
-    });
+    await runTransaction(db, (tx) => archivePendingRollInTransaction(
+      tx,
+      rollDoc(rollId),
+      settingsDoc(),
+      rollId,
+      serverTimestamp(),
+    ));
   }, [couple, user]);
 
   const deleteRoll = useCallback(async (rollId: string) => {
     requireParticipantAccess(user, couple);
-    await runTransaction(db, async (tx) => {
-      await tx.get(rollDoc(rollId));
-      tx.delete(rollDoc(rollId));
-      await clearPendingPointer(tx, rollId);
-    });
+    await runTransaction(db, (tx) => deleteRollInTransaction(
+      tx,
+      rollDoc(rollId),
+      settingsDoc(),
+      rollId,
+      serverTimestamp(),
+    ));
   }, [couple, user]);
 
   const upsertReview = useCallback(async (rollId: string, slot: 'a' | 'b', review: Omit<DateNightReview, 'submittedAt'>) => {
@@ -389,18 +388,13 @@ export function DateNightProvider({ children }: { children: ReactNode }) {
 
   const markCompleted = useCallback(async (rollId: string) => {
     requireParticipantAccess(user, couple);
-    await runTransaction(db, async (tx) => {
-      const coupleSnap = await tx.get(coupleDoc());
-      const liveCouple = coupleSnap.exists() ? (coupleSnap.data() as DateNightCoupleDoc) : couple;
-      const rollSnap = await tx.get(rollDoc(rollId));
-      if (!rollSnap.exists()) throw new Error('That date no longer exists.');
-      const liveRoll = { id: rollSnap.id, ...(rollSnap.data() as Omit<DateNightRoll, 'id'>) };
-      if (!reviewsComplete(liveRoll, liveCouple?.participantUids)) {
-        throw new Error('Both participants must save their own reviews before completing this date.');
-      }
-      tx.update(rollDoc(rollId), { status: 'completed', updatedAt: serverTimestamp() });
-      await clearPendingPointer(tx, rollId);
-    });
+    await runTransaction(db, (tx) => completePendingRollInTransaction(
+      tx,
+      { roll: rollDoc(rollId), settings: settingsDoc(), couple: coupleDoc() },
+      rollId,
+      couple,
+      serverTimestamp(),
+    ));
   }, [couple, user]);
 
   const saveParticipant = useCallback(async (uid: string, displayName: string) => {
