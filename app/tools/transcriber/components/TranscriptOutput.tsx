@@ -5,7 +5,11 @@ import { Check, ChevronDown, ChevronUp, Copy, Download } from 'lucide-react';
 import Button from '@/components/Button';
 import { formatTimestamp } from '../lib/formatTranscript';
 import { readTranscriberSettings } from '../lib/settings';
-import { UNDOWNLOADED_RESULT_NOTICE } from '../lib/runRecovery';
+import {
+  downloadClearsFullTranscriptProtection,
+  UNDOWNLOADED_RESULT_NOTICE,
+  type TranscriptDownloadKind,
+} from '../lib/runRecovery';
 import type { ArgumentTag, TurnBlock } from '../lib/types';
 import type { TranscriberState } from '../useTranscriberPipeline';
 
@@ -75,6 +79,7 @@ function TranscriptSection({
   filename,
   defaultOpen,
   note,
+  downloadKind,
   onDownloaded,
 }: {
   title: string;
@@ -82,6 +87,7 @@ function TranscriptSection({
   filename: string;
   defaultOpen: boolean;
   note?: string;
+  downloadKind: TranscriptDownloadKind;
   onDownloaded?: () => void;
 }) {
   const [open, setOpen] = useState(defaultOpen);
@@ -112,7 +118,7 @@ function TranscriptSection({
               size="sm"
               onClick={() => {
                 downloadText(text, filename);
-                onDownloaded?.();
+                if (downloadClearsFullTranscriptProtection(downloadKind)) onDownloaded?.();
               }}
               className="inline-flex items-center gap-2"
             >
@@ -342,6 +348,7 @@ export default function TranscriptOutput({
             text={cleanedDisplayText}
             filename={`transcript-cleaned-${todayStamp()}.txt`}
             defaultOpen
+            downloadKind="cleaned"
             onDownloaded={onDownloaded}
           />
         )}
@@ -351,6 +358,7 @@ export default function TranscriptOutput({
             text={state.rawText}
             filename={`transcript-raw-${todayStamp()}.txt`}
             defaultOpen={!hasCleaned}
+            downloadKind="raw"
             onDownloaded={onDownloaded}
             note={
               !hasCleaned && !state.cleanupSkipped
@@ -365,7 +373,7 @@ export default function TranscriptOutput({
             text={state.argumentRelevantText}
             filename={`transcript-argument-${todayStamp()}.txt`}
             defaultOpen={false}
-            onDownloaded={onDownloaded}
+            downloadKind="argument"
             note="Filtered to conflict, repair, and support turns, plus short surrounding context — excludes ordinary logistics and unrelated chatter."
           />
         )}

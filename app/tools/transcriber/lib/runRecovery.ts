@@ -34,6 +34,17 @@ export function downloadedAfterTranscriptEdit(downloaded: boolean, transcriptCha
   return transcriptChanged ? false : downloaded;
 }
 
+export type TranscriptDownloadKind = 'raw' | 'cleaned' | 'argument' | 'debug';
+
+/**
+ * Only a full raw or cleaned export keeps the complete tab-local transcript.
+ * Argument-relevant and debug downloads omit turns, so they must not clear
+ * unload or in-app navigation protection.
+ */
+export function downloadClearsFullTranscriptProtection(kind: TranscriptDownloadKind): boolean {
+  return kind === 'raw' || kind === 'cleaned';
+}
+
 export interface InAppNavigationInput {
   protect: boolean;
   currentUrl: string;

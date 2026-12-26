@@ -5,6 +5,7 @@ import {
   MAX_DECODE_DURATION_SECONDS,
   MAX_DECODED_PEAK_BYTES,
   preflightDecodedMemory,
+  shouldRefuseUnknownDurationDecode,
 } from '../lib/decodedMemory';
 
 describe('decoded memory preflight', () => {
@@ -72,6 +73,33 @@ describe('decoded memory preflight', () => {
     });
     expect(refused.ok).toBe(false);
     if (!refused.ok) expect(refused.reason).toMatch(/browser-memory budget/);
+  });
+
+  it('refuses an oversized OpenAI file when metadata cannot name the duration', () => {
+    expect(
+      shouldRefuseUnknownDurationDecode({
+        preprocessing: true,
+        durationSec: null,
+        fileSize: 26 * 1024 * 1024,
+        uploadCapBytes: 25 * 1024 * 1024,
+      }),
+    ).toBe(true);
+    expect(
+      shouldRefuseUnknownDurationDecode({
+        preprocessing: true,
+        durationSec: null,
+        fileSize: 1024,
+        uploadCapBytes: 25 * 1024 * 1024,
+      }),
+    ).toBe(false);
+    expect(
+      shouldRefuseUnknownDurationDecode({
+        preprocessing: true,
+        durationSec: 60,
+        fileSize: 26 * 1024 * 1024,
+        uploadCapBytes: 25 * 1024 * 1024,
+      }),
+    ).toBe(false);
   });
 
   it('refuses a recording longer than the documented duration cap before decode', () => {

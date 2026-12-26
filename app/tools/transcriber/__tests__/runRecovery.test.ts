@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   declinedPopStateRestoreUrl,
+  downloadClearsFullTranscriptProtection,
   downloadedAfterTranscriptEdit,
   LEAVE_PAGE_CONFIRM_MESSAGE,
   shouldConfirmHistoryTraverse,
@@ -41,6 +42,15 @@ describe('unload and recovery protection', () => {
         hasRecoverableWork: false,
       }),
     ).toBe(false);
+  });
+
+  it('keeps full-transcript protection after a filtered-only download', () => {
+    expect(downloadClearsFullTranscriptProtection('raw')).toBe(true);
+    expect(downloadClearsFullTranscriptProtection('cleaned')).toBe(true);
+    expect(downloadClearsFullTranscriptProtection('argument')).toBe(false);
+    expect(downloadClearsFullTranscriptProtection('debug')).toBe(false);
+    const downloaded = downloadClearsFullTranscriptProtection('argument');
+    expect(shouldProtectUnload({ running: false, hasTranscript: true, downloaded })).toBe(true);
   });
 
   it('treats a restored transcript as undownloaded again', () => {

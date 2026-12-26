@@ -68,7 +68,7 @@ export interface TranscribeWithOpenAiOptions {
   allowWhisperFallback: boolean;
   /** Known-speaker reference clips (Phase 4) — the caller (useTranscriberPipeline.ts) is responsible for only passing these when settings.speakerClipsEnabled AND the diarized model is in use; the server independently re-checks both and re-validates size/count. */
   clips?: SpeakerReferenceClip[];
-  /** Probed client-side via lib/audioDuration.ts before this provider runs (only when preprocessing is enabled) — null means unknown, and this run falls back to deciding chunking on file size alone. */
+  /** Probed client-side via metadata-only lib/audioDuration.ts before this provider runs (only when preprocessing is enabled) — null means unknown. Files at or under the 25 MB upload cap can still take the single-request path; larger files are refused before decode. */
   durationSec: number | null;
   /** Long-recording preprocessing/chunking controls — see useTranscriberPipeline.ts's settings.openaiPreprocessing/openaiSilenceRemoval/openaiSpeedFactor. */
   preprocess: { enabled: boolean; silenceRemoval: boolean; speedFactor: number };

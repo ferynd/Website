@@ -138,6 +138,20 @@ export function encodedChunkRetentionBytes(chunkCount: number, parallelSlots: nu
   };
 }
 
+/**
+ * OpenAI preprocessing decodes in the browser when the file exceeds the
+ * single-upload cap, even if duration metadata is missing. Admission must
+ * refuse that path rather than decode first to learn the duration.
+ */
+export function shouldRefuseUnknownDurationDecode(input: {
+  preprocessing: boolean;
+  durationSec: number | null;
+  fileSize: number;
+  uploadCapBytes: number;
+}): boolean {
+  return input.preprocessing && input.durationSec === null && input.fileSize > input.uploadCapBytes;
+}
+
 export function preflightDecodedMemory(input: DecodedMemoryEstimateInput): DecodedMemoryPreflight {
   const estimate = estimateDecodedPeakMemory(input);
   if (estimate.durationSec > MAX_DECODE_DURATION_SECONDS) {

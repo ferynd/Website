@@ -126,6 +126,64 @@ test.describe('Transcriber recovery and preservation defaults', () => {
     expect(unloadAfterDownload).toBe(false);
   });
 
+  test('an argument-relevant download keeps unload protection for the full transcript', async ({ page }) => {
+    await mockTranscriberApis(page, 'ok');
+    await page.route('**/api/transcriber/classify', async (route) => {
+      const body = route.request().postDataJSON() as { blocks?: Array<{ id: string }> };
+      const classifications = (body.blocks ?? []).map((block) => ({
+        blockId: block.id,
+        tag: 'argument_conflict',
+        confidence: 0.95,
+      }));
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ classifications }),
+      });
+    });
+    await page.route('**/api/transcriber/correct', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ patches: [] }),
+      });
+    });
+    await page.route('**/api/transcriber/speaker-repair', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ patches: [] }),
+      });
+    });
+    await openAdminTranscriber(page);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Argument tagging' }).click();
+    await page.getByLabel('Classify argument content').check();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('button', { name: 'Choose File' }).setInputFiles({
+      name: 'clip.wav',
+      mimeType: 'audio/wav',
+      buffer: tinyWav(),
+    });
+    const transcribe = page.getByRole('button', { name: 'Transcribe' });
+    await transcribe.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
+    await transcribe.click();
+    await expect(page.getByRole('heading', { name: 'Transcript' })).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Argument-relevant transcript' }).click();
+    await page.getByRole('button', { name: 'Download .txt' }).last().click();
+    await expect(page.getByText(/not saved after this tab closes/i)).toBeVisible();
+
+    const unloadAfterFilteredDownload = await page.evaluate(() => {
+      const event = new Event('beforeunload', { cancelable: true }) as BeforeUnloadEvent;
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+    expect(unloadAfterFilteredDownload).toBe(true);
+
+    await page.getByRole('button', { name: 'Download .txt' }).first().click();
+    await expect(page.getByText(/not saved after this tab closes/i)).toHaveCount(0);
+  });
+
   test('in-app Tools navigation asks before discarding an undownloaded transcript', async ({ page }) => {
     await mockTranscriberApis(page, 'ok');
     await openAdminTranscriber(page);

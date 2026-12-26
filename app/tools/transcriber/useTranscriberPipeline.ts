@@ -73,7 +73,11 @@ import { analyzeSpeakerQuality, buildQualityWarning, type SpeakerQualityReport }
 import { applySpeakerRepairPatches, buildRepairBatches } from './lib/speakerRepair';
 import { stitchChunkResults, type ChunkResult } from './lib/stitchTranscript';
 import { suppressArtifacts } from './lib/suppressArtifacts';
-import { preflightDecodedMemory, UNKNOWN_DECODE_CHANNEL_COUNT } from './lib/decodedMemory';
+import {
+  preflightDecodedMemory,
+  shouldRefuseUnknownDurationDecode,
+  UNKNOWN_DECODE_CHANNEL_COUNT,
+} from './lib/decodedMemory';
 import { buildMemoryRefusalAttemptError, normalizeAttemptError } from './lib/attemptError';
 import {
   canRestoreSuppressedIntoCleaned,
@@ -880,10 +884,26 @@ export function useTranscriberPipeline() {
             } else {
               // Duration is only probed when preprocessing is enabled — it's
               // one more input (alongside file size) to decide whether this
-              // run needs client-side chunking; a probe failure (null) just
-              // means chunking falls back to deciding on size alone, unlike
-              // Gemini where an unknown duration is fatal to the attempt.
+              // run needs client-side chunking. The probe is metadata-only;
+              // a missing duration never falls back to a full decode. Files
+              // that would still be decoded (over the 25 MB upload cap) are
+              // refused when duration stays unknown, unlike Gemini where any
+              // unknown duration is fatal to the attempt.
               const openAiDurationSec = settings.openaiPreprocessing ? await probeAudioDuration(file) : null;
+              if (
+                shouldRefuseUnknownDurationDecode({
+                  preprocessing: settings.openaiPreprocessing,
+                  durationSec: openAiDurationSec,
+                  fileSize: file.size,
+                  uploadCapBytes: MAX_OPENAI_UPLOAD_BYTES,
+                })
+              ) {
+                throw buildMemoryRefusalAttemptError(
+                  'This browser could not determine the recording duration from metadata, so the decoded-memory check cannot run before decoding. Re-export the audio to WAV or MP3, or split the file.',
+                  providerId,
+                  model,
+                );
+              }
               if (settings.openaiPreprocessing && openAiDurationSec !== null) {
                 const openAiChannels = (await probeAudioChannelCount(file)) ?? UNKNOWN_DECODE_CHANNEL_COUNT;
                 const openAiMemory = preflightDecodedMemory({
