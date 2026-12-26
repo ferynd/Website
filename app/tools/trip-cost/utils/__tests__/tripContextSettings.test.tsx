@@ -251,8 +251,9 @@ describe('linkParticipantAccount writes', () => {
   it('keeps the traveler id, recomputes participantIds, and does not write expenses', async () => {
     const api = mount(admin);
     await api.linkParticipantAccount('a', 'uid-a');
-    expect(hooks.setDoc).toHaveBeenCalledTimes(1);
-    const payload = hooks.setDoc.mock.calls[0][1] as {
+    expect(hooks.runTransaction).toHaveBeenCalledTimes(1);
+    expect(hooks.transactionUpdate).toHaveBeenCalledTimes(1);
+    const payload = hooks.transactionUpdate.mock.calls[0][1] as {
       participants: TripParticipant[];
       participantIds: string[];
       expenses?: unknown;
@@ -261,6 +262,7 @@ describe('linkParticipantAccount writes', () => {
     expect(payload.participants[0]).toMatchObject({ id: 'a', name: 'Name a', userId: 'uid-a', isRegistered: true });
     expect(payload.participantIds).toEqual(['uid-a', 'uid-b']);
     expect(payload.expenses).toBeUndefined();
+    expect(hooks.setDoc).not.toHaveBeenCalled();
   });
 
   it('does not write when the account is missing or already linked', async () => {
@@ -269,6 +271,7 @@ describe('linkParticipantAccount writes', () => {
     await expect(api.linkParticipantAccount('a', 'missing')).rejects.toThrow(/existing registered account/);
     await expect(api.linkParticipantAccount('a', 'uid-b')).rejects.toThrow(/already linked/);
     expect(hooks.setDoc).not.toHaveBeenCalled();
+    expect(hooks.transactionUpdate).not.toHaveBeenCalled();
   });
 });
 

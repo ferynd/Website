@@ -4,13 +4,14 @@ import { useMemo, useState } from 'react';
 import Button from '@/components/Button';
 import Input from '@/components/Input';
 import { useDateNight } from '../DateNightContext';
+import { decisionStats, isAcceptedDecision, reviewForSlot } from '../lib/collaborationWrites';
 import { weeksSince } from '../lib/decay';
 import { toDateOrNull } from '../lib/time';
 
 /* ------------------------------------------------------------ */
 /* CONFIGURATION: filters + score bins + empty state text       */
 /* ------------------------------------------------------------ */
-const STATUSES = ['all', 'pending-review', 'completed', 'archived-no-review'] as const;
+const STATUSES = ['all', 'pending-review', 'completed', 'archived-no-review', 'vetoed'] as const;
 const SCORE_BINS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 const STATS_EMPTY_STATE_TEXT = 'Roll and review more dates to unlock statistics.';
 
@@ -22,7 +23,7 @@ const weekKey = (iso: string) => {
 };
 
 export default function History() {
-  const { rolls, dates, modifiers, deleteRoll } = useDateNight();
+  const { rolls, dates, modifiers, deleteRoll, couple } = useDateNight();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<(typeof STATUSES)[number]>('all');
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -42,7 +43,10 @@ export default function History() {
   );
 
   const allScores = completedRolls.flatMap((roll) =>
-    [roll.reviews.a?.score, roll.reviews.b?.score].filter(Boolean) as number[],
+    [
+      reviewForSlot(roll, 'a', couple?.participantUids)?.score,
+      reviewForSlot(roll, 'b', couple?.participantUids)?.score,
+    ].filter(Boolean) as number[],
   );
 
   const scoreHistogram = SCORE_BINS.map((score) => ({
@@ -53,8 +57,10 @@ export default function History() {
   const lovedMap = new Map<string, { name: string; scores: number[] }>();
   for (const roll of completedRolls) {
     const bucket = lovedMap.get(roll.date.id) ?? { name: roll.date.name, scores: [] };
-    if (roll.reviews.a?.score) bucket.scores.push(roll.reviews.a.score);
-    if (roll.reviews.b?.score) bucket.scores.push(roll.reviews.b.score);
+    const scoreA = reviewForSlot(roll, 'a', couple?.participantUids)?.score;
+    const scoreB = reviewForSlot(roll, 'b', couple?.participantUids)?.score;
+    if (scoreA) bucket.scores.push(scoreA);
+    if (scoreB) bucket.scores.push(scoreB);
     lovedMap.set(roll.date.id, bucket);
   }
 
@@ -99,9 +105,10 @@ export default function History() {
     cursor = new Date(cursor.getTime() - 7 * 86400000);
   }
 
-  const totalRolls = rolls.length;
-  const completed = completedRolls.length;
-  const acceptRate = totalRolls ? Math.round((completed / totalRolls) * 100) : 0;
+  const stats = decisionStats(rolls);
+  const totalRolls = rolls.filter((roll) => isAcceptedDecision(roll)).length;
+  const completed = stats.completed;
+  const acceptRate = stats.acceptRate;
   const hasAnyStatData =
     mostLoved.length > 0 ||
     topVetoedDates.length > 0 ||
@@ -120,6 +127,7 @@ export default function History() {
         <div className="kpi">
           <p className="kpi-label">Accept rate</p>
           <p className="kpi-value">{acceptRate}%</p>
+          <p className="text-xs text-text-3">Accepted decisions / accepted + vetoed</p>
         </div>
         <div className="kpi">
           <p className="kpi-label">Completed streak</p>

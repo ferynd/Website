@@ -28,13 +28,19 @@ import {
   addDoc,
   updateDoc,
   deleteDoc,
+  getDoc,
   getDocs,
+  limit,
+  runTransaction,
   serverTimestamp,
   arrayUnion,
-  arrayRemove,
+  writeBatch,
   Timestamp,
+  type DocumentReference,
 } from 'firebase/firestore';
-import { auth } from './lib/db';
+import { auth, db } from './lib/db';
+import { consumePendingInvite, stableInviteMember } from './lib/inviteConsume';
+import { chunkIds, PartialListDeleteError } from './lib/listDelete';
 import {
   listsCol,
   listDoc,
@@ -64,6 +70,7 @@ interface ShowsContextValue {
   leaveList: (listId: string) => Promise<void>;
   shows: Show[];
   showsLoading: boolean;
+  inviteError: string | null;
   addShow: (
     data: Omit<Show, 'id' | 'createdAt' | 'updatedAt' | 'createdBy' | 'lastEditedBy'>,
   ) => Promise<string>;
@@ -86,6 +93,7 @@ export function ShowsProvider({ children }: { children: ReactNode }) {
   const [activeListId, setActiveListIdRaw] = useState<string | null>(null);
   const [shows, setShows] = useState<Show[]>([]);
   const [showsLoading, setShowsLoading] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (u) => {
@@ -96,7 +104,9 @@ export function ShowsProvider({ children }: { children: ReactNode }) {
           email: u.email ?? '',
           displayName: u.displayName ?? u.email ?? '',
         });
-        processPendingInvites(u).catch(() => {});
+        processPendingInvites(u, setInviteError).catch((error) => {
+          setInviteError(error instanceof Error ? error.message : 'Could not process a pending invite.');
+        });
       } else {
         setUserProfile(null);
         setLists([]);
@@ -117,26 +127,9 @@ export function ShowsProvider({ children }: { children: ReactNode }) {
     const unsub = onSnapshot(q, async (snap) => {
       if (snap.empty) return;
       for (const inviteSnap of snap.docs) {
-        const invite = inviteSnap.data();
-        const lRef = listDoc(invite.listId);
-        const member: ListMember = {
-          uid: user.uid,
-          email: user.email ?? '',
-          displayName: user.displayName ?? user.email ?? '',
-          role: 'member',
-          joinedAt: Timestamp.now(),
-        };
-        // Skip the pre-flight getDoc — the invited user isn't in memberUids yet so reading
-        // the list would fail with permission-denied and silently swallow the whole invite.
-        // The self-add security rule handles all the guards server-side.
-        try {
-          await updateDoc(lRef, {
-            members: arrayUnion(member),
-            memberUids: arrayUnion(user.uid),
-            updatedAt: serverTimestamp(),
-          });
-        } catch { /* list gone or user already a member — still clean up the invite */ }
-        try { await deleteDoc(inviteSnap.ref); } catch { }
+        const result = await consumeInviteSnapshot(user, inviteSnap.data(), inviteSnap.ref);
+        if (result.status === 'retained') setInviteError(result.reason);
+        else setInviteError(null);
       }
     });
     return unsub;
@@ -244,10 +237,23 @@ export function ShowsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const deleteList = useCallback(async (listId: string) => {
-    const q = query(showsCol(), where('listId', '==', listId));
-    const snap = await getDocs(q);
-    await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
-    await deleteDoc(listDoc(listId));
+    let deletedShows = 0;
+    try {
+      while (true) {
+        const snap = await getDocs(query(showsCol(), where('listId', '==', listId), limit(400)));
+        if (snap.empty) break;
+        for (const chunk of chunkIds(snap.docs)) {
+          const batch = writeBatch(db);
+          chunk.forEach((docSnap) => batch.delete(docSnap.ref));
+          await batch.commit();
+          deletedShows += chunk.length;
+        }
+      }
+      await deleteDoc(listDoc(listId));
+    } catch (error) {
+      const remaining = await getDocs(query(showsCol(), where('listId', '==', listId))).catch(() => null);
+      throw new PartialListDeleteError(deletedShows, remaining?.size ?? 0, error);
+    }
   }, []);
 
   const addMember = useCallback(async (listId: string, email: string) => {
@@ -261,29 +267,33 @@ export function ShowsProvider({ children }: { children: ReactNode }) {
   }, [user]);
 
   const removeMember = useCallback(async (listId: string, uid: string) => {
-    const list = lists.find((l) => l.id === listId);
-    if (!list) return;
-    const updatedMembers = list.members.filter((m) => m.uid !== uid);
-    await updateDoc(listDoc(listId), {
-      members: updatedMembers,
-      memberUids: arrayRemove(uid),
-      adminUids: arrayRemove(uid),
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(listDoc(listId));
+      if (!snap.exists()) throw new Error('That list no longer exists.');
+      const data = snap.data() as ShowList;
+      tx.update(listDoc(listId), {
+        members: (data.members ?? []).filter((member) => member.uid !== uid),
+        memberUids: (data.memberUids ?? []).filter((value) => value !== uid),
+        adminUids: (data.adminUids ?? []).filter((value) => value !== uid),
+        updatedAt: serverTimestamp(),
+      });
     });
-  }, [lists]);
+  }, []);
 
   const promoteToAdmin = useCallback(async (listId: string, uid: string) => {
-    const list = lists.find((l) => l.id === listId);
-    if (!list) return;
-    const updatedMembers = list.members.map((m) =>
-      m.uid === uid ? { ...m, role: 'admin' as const } : m,
-    );
-    await updateDoc(listDoc(listId), {
-      members: updatedMembers,
-      adminUids: arrayUnion(uid),
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(listDoc(listId));
+      if (!snap.exists()) throw new Error('That list no longer exists.');
+      const data = snap.data() as ShowList;
+      tx.update(listDoc(listId), {
+        members: (data.members ?? []).map((member) =>
+          member.uid === uid ? { ...member, role: 'admin' as const } : member,
+        ),
+        adminUids: Array.from(new Set([...(data.adminUids ?? []), uid])),
+        updatedAt: serverTimestamp(),
+      });
     });
-  }, [lists]);
+  }, []);
 
   const leaveList = useCallback(async (listId: string) => {
     if (!user) return;
@@ -371,7 +381,7 @@ export function ShowsProvider({ children }: { children: ReactNode }) {
         user, userProfile, authLoading, signIn, signUp, logOut, updateDisplayName,
         lists, activeList, setActiveListId, createList, renameList, deleteList,
         addMember, removeMember, promoteToAdmin, leaveList,
-        shows, showsLoading, addShow, updateShow, deleteShow, updateMyRating, updateMyNote,
+        shows, showsLoading, inviteError, addShow, updateShow, deleteShow, updateMyRating, updateMyNote,
       }}
     >
       {children}
@@ -385,32 +395,48 @@ export function useShows() {
   return ctx;
 }
 
-async function processPendingInvites(u: User) {
+async function consumeInviteSnapshot(
+  user: User,
+  invite: { listId?: string },
+  inviteRef: DocumentReference,
+) {
+  const listId = invite.listId;
+  if (!listId) return { status: 'retained' as const, reason: 'This invite is missing a list.' };
+  const member = stableInviteMember({
+    uid: user.uid,
+    email: user.email ?? '',
+    displayName: user.displayName ?? user.email ?? '',
+    joinedAt: Timestamp.now(),
+  });
+  return consumePendingInvite({
+    updateMembership: () => updateDoc(listDoc(listId), {
+      members: arrayUnion(member),
+      memberUids: arrayUnion(user.uid),
+      updatedAt: serverTimestamp(),
+    }),
+    readListMembership: async () => {
+      try {
+        const snap = await getDoc(listDoc(listId));
+        if (!snap.exists()) return 'absent';
+        const memberUids = (snap.data()?.memberUids as string[] | undefined) ?? [];
+        return memberUids.includes(user.uid) ? 'member' : 'absent';
+      } catch {
+        return 'unreadable';
+      }
+    },
+    deleteInvite: () => deleteDoc(inviteRef),
+  });
+}
+
+async function processPendingInvites(u: User, setInviteError: (message: string | null) => void) {
   if (!u.email) return;
   const email = u.email.toLowerCase();
   const q = query(pendingInvitesCol(), where('email', '==', email));
   let snap;
   try { snap = await getDocs(q); } catch { return; }
   for (const inviteSnap of snap.docs) {
-    const invite = inviteSnap.data();
-    const lRef = listDoc(invite.listId);
-    const member: ListMember = {
-      uid: u.uid,
-      email: u.email ?? '',
-      displayName: u.displayName ?? u.email ?? '',
-      role: 'member',
-      joinedAt: Timestamp.now(),
-    };
-    // Skip the pre-flight getDoc — the invited user isn't in memberUids yet so reading
-    // the list would fail with permission-denied and silently swallow the whole invite.
-    // The self-add security rule handles all the guards server-side.
-    try {
-      await updateDoc(lRef, {
-        members: arrayUnion(member),
-        memberUids: arrayUnion(u.uid),
-        updatedAt: serverTimestamp(),
-      });
-    } catch { /* list gone or user already a member — still clean up the invite */ }
-    try { await deleteDoc(inviteSnap.ref); } catch { }
+    const result = await consumeInviteSnapshot(u, inviteSnap.data(), inviteSnap.ref);
+    if (result.status === 'retained') setInviteError(result.reason);
+    else setInviteError(null);
   }
 }

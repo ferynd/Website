@@ -13,7 +13,6 @@ import {
   orderBy,
   query,
   runTransaction,
-  setDoc,
   serverTimestamp,
   Timestamp,
 } from 'firebase/firestore';
@@ -29,18 +28,26 @@ import type {
   UserProfile,
 } from './pageTypes';
 import { buildLedger, type Ledger } from './utils/ledger';
-import { draftToExpenseFields, type DraftContext } from './utils/expenseDraft';
+import { draftToExpenseFields } from './utils/expenseDraft';
 import { expenseSaveOriginal } from './utils/expenseSave';
 import { validatePayment } from './utils/payment';
 import { paymentPermission } from './utils/settlementView';
 import { fromCents } from './utils/money';
 import {
   linkParticipantAccount as linkAccount,
-  participantForAccount,
   participantIdsFor,
   participantRemovalBlockers,
   participantRemovalMessage,
 } from './utils/participants';
+import {
+  addTripParticipant,
+  appendExpense,
+  appendPayment,
+  removeById,
+  renameTripParticipant,
+  tripFromServer,
+  updateExpenseOnTrip,
+} from './utils/tripMutations';
 
 import {
   settingsWriteError,
@@ -142,6 +149,16 @@ export const TripProvider = ({
     [participants, expenses, payments, trip?.spendCaps, trip?.overageSplit]
   );
 
+  const mutateTrip = async (tripId: string, apply: (serverTrip: Trip) => Record<string, unknown>) => {
+    const ref = tripDoc(tripId);
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists()) throw new Error('The trip no longer exists.');
+      const serverTrip = tripFromServer(snap.id, snap.data() as Omit<Trip, 'id'>);
+      tx.update(ref, { ...apply(serverTrip), updatedAt: serverTimestamp() });
+    });
+  };
+
   const addParticipant = async (
     name: string,
     authorUid: string,
@@ -149,9 +166,6 @@ export const TripProvider = ({
   ) => {
     if (!trip) throw new Error('No trip loaded');
     if (!name.trim()) throw new Error('Participant name is required');
-    if (userId && participantForAccount(participants, userId)) {
-      throw new Error('That account is already a traveler on this trip.');
-    }
 
     const newPart: TripParticipant = {
       id: crypto.randomUUID(),
@@ -161,52 +175,31 @@ export const TripProvider = ({
       ...(userId && { userId })
     };
 
-    const updated = [...participants, newPart];
-    const participantIds = participantIdsFor(updated);
-
-    await setDoc(
-      tripDoc(trip.id),
-      { participants: updated, participantIds, updatedAt: serverTimestamp() },
-      { merge: true }
-    );
+    await mutateTrip(trip.id, (serverTrip) => addTripParticipant(serverTrip, newPart));
   };
 
   const updateParticipant = async (id: string, name: string) => {
     if (!trip) throw new Error('No trip loaded');
     if (!userProfile?.isAdmin) throw new Error('Only an admin can rename travelers.');
     if (!name.trim()) throw new Error('Participant name is required');
-
-    const updated = participants.map((p) =>
-      p.id === id ? { ...p, name: name.trim() } : p
-    );
-    const participantIds = participantIdsFor(updated);
-
-    await setDoc(
-      tripDoc(trip.id),
-      { participants: updated, participantIds, updatedAt: serverTimestamp() },
-      { merge: true }
-    );
+    await mutateTrip(trip.id, (serverTrip) => renameTripParticipant(serverTrip, id, name));
   };
 
   const linkParticipantAccount = async (id: string, uid: string) => {
     if (!trip) throw new Error('No trip loaded');
     if (!userProfile?.isAdmin) throw new Error('Only an admin can link accounts.');
 
-    const result = linkAccount(participants, id, uid);
-    if (!result.ok) throw new Error(result.message);
-
     const account = await getDoc(userDoc(uid));
     if (!account.exists()) throw new Error('Choose an existing registered account.');
 
-    await setDoc(
-      tripDoc(trip.id),
-      {
+    await mutateTrip(trip.id, (serverTrip) => {
+      const result = linkAccount(serverTrip.participants, id, uid);
+      if (!result.ok) throw new Error(result.message);
+      return {
         participants: result.participants,
         participantIds: result.participantIds,
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
+      };
+    });
   };
 
   const deleteParticipant = async (id: string) => {
@@ -258,65 +251,48 @@ export const TripProvider = ({
   // Shared by add and edit. A blank payer only defaults to the caller when
   // exactly one participant record is linked to their account; matching on
   // addedBy too could credit the wrong person (F-090).
-  const draftContext = (original?: Expense): DraftContext => ({
-    travelerIds: participants.map((p) => p.id),
-    defaultPayerId: uniqueLinkedParticipant(participants, userProfile?.uid)?.id,
-    original,
-  });
-
   const addExpense = async (draft: ExpenseDraft) => {
     if (!trip) throw new Error('No trip loaded');
+    const expenseId = crypto.randomUUID();
 
-    const { fields, errors } = draftToExpenseFields(draft, draftContext());
-    if (!fields) throw new Error(errors[0].message);
-
-    const expense: Expense = {
-      id: crypto.randomUUID(),
-      ...fields,
-      createdBy: userProfile?.uid || 'unknown',
-      createdAt: Timestamp.fromDate(new Date()),
-    };
-
-    const updated = [...expenses, expense];
-    await setDoc(
-      tripDoc(trip.id),
-      { expenses: updated, updatedAt: serverTimestamp() },
-      { merge: true }
-    );
+    await mutateTrip(trip.id, (serverTrip) => {
+      const { fields, errors } = draftToExpenseFields(draft, {
+        travelerIds: serverTrip.participants.map((person) => person.id),
+        defaultPayerId: uniqueLinkedParticipant(serverTrip.participants, userProfile?.uid)?.id,
+      });
+      if (!fields) throw new Error(errors[0].message);
+      const expense: Expense = {
+        id: expenseId,
+        ...fields,
+        createdBy: userProfile?.uid || 'unknown',
+        createdAt: Timestamp.fromDate(new Date()),
+      };
+      return { expenses: appendExpense(serverTrip, expense) };
+    });
   };
 
   const updateExpense = async (id: string, draft: ExpenseDraft, baseline?: Expense) => {
     if (!trip) throw new Error('No trip loaded');
 
-    const live = expenses.find((e) => e.id === id);
-    if (!live) throw new Error('This expense no longer exists.');
-
-    // Money fields left untouched keep their stored values, so legacy rows
-    // stay editable; any changed amount or split must add up exactly (C5).
-    // "Save anyway" validates untouched fields against the editor snapshot.
-    const { fields, errors } = draftToExpenseFields(
-      draft,
-      draftContext(expenseSaveOriginal(live, baseline)),
-    );
-    if (!fields) throw new Error(errors[0].message);
-
-    const updated = expenses.map((e) => (e.id === id ? { ...e, ...fields } : e));
-
-    await setDoc(
-      tripDoc(trip.id),
-      { expenses: updated, updatedAt: serverTimestamp() },
-      { merge: true }
-    );
+    await mutateTrip(trip.id, (serverTrip) => {
+      const live = serverTrip.expenses.find((expense) => expense.id === id);
+      if (!live) throw new Error('This expense no longer exists.');
+      const { fields, errors } = draftToExpenseFields(
+        draft,
+        {
+          travelerIds: serverTrip.participants.map((person) => person.id),
+          defaultPayerId: uniqueLinkedParticipant(serverTrip.participants, userProfile?.uid)?.id,
+          original: expenseSaveOriginal(live, baseline),
+        },
+      );
+      if (!fields) throw new Error(errors[0].message);
+      return { expenses: updateExpenseOnTrip(serverTrip, id, fields) };
+    });
   };
 
   const deleteExpense = async (id: string) => {
     if (!trip) throw new Error('No trip loaded');
-    const updated = expenses.filter((e) => e.id !== id);
-    await setDoc(
-      tripDoc(trip.id),
-      { expenses: updated, updatedAt: serverTimestamp() },
-      { merge: true }
-    );
+    await mutateTrip(trip.id, (serverTrip) => ({ expenses: removeById(serverTrip.expenses, id) }));
   };
 
   const addPayment = async (
@@ -327,44 +303,34 @@ export const TripProvider = ({
     authorUid: string
   ) => {
     if (!trip) throw new Error('No trip loaded');
-
-    const permission = paymentPermission(userProfile, participants, { payerId, payeeId });
-    if (!permission.allowed) throw new Error(permission.reason);
     if (authorUid !== userProfile?.uid) throw new Error('The recorder must be the signed-in user.');
+    const paymentId = crypto.randomUUID();
 
-    const { cents, errors } = validatePayment(
-      { payerId, payeeId, amount },
-      participants.map((p) => p.id)
-    );
-    if (cents === null) throw new Error(errors[0].message);
-
-    const payment: Payment = {
-      id: crypto.randomUUID(),
-      payerId,
-      payeeId,
-      amount: fromCents(cents),
-      description,
-      date: new Date().toISOString(),
-      createdBy: authorUid,
-      createdAt: Timestamp.fromDate(new Date()),
-    };
-
-    const updated = [...payments, payment];
-    await setDoc(
-      tripDoc(trip.id),
-      { payments: updated, updatedAt: serverTimestamp() },
-      { merge: true }
-    );
+    await mutateTrip(trip.id, (serverTrip) => {
+      const permission = paymentPermission(userProfile, serverTrip.participants, { payerId, payeeId });
+      if (!permission.allowed) throw new Error(permission.reason);
+      const { cents, errors } = validatePayment(
+        { payerId, payeeId, amount },
+        serverTrip.participants.map((person) => person.id),
+      );
+      if (cents === null) throw new Error(errors[0].message);
+      const payment: Payment = {
+        id: paymentId,
+        payerId,
+        payeeId,
+        amount: fromCents(cents),
+        description,
+        date: new Date().toISOString(),
+        createdBy: authorUid,
+        createdAt: Timestamp.fromDate(new Date()),
+      };
+      return { payments: appendPayment(serverTrip, payment) };
+    });
   };
 
   const deletePayment = async (id: string) => {
     if (!trip) throw new Error('No trip loaded');
-    const updated = payments.filter((p) => p.id !== id);
-    await setDoc(
-      tripDoc(trip.id),
-      { payments: updated, updatedAt: serverTimestamp() },
-      { merge: true }
-    );
+    await mutateTrip(trip.id, (serverTrip) => ({ payments: removeById(serverTrip.payments, id) }));
   };
 
   const updateTripSettings = async (

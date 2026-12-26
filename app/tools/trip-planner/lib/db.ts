@@ -10,7 +10,6 @@ import {
   addDoc,
   arrayUnion,
   collection,
-  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -20,6 +19,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  writeBatch,
   type CollectionReference,
   type DocumentReference,
   type FirestoreError,
@@ -211,8 +211,10 @@ export const addEvent = async (
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
-  await setDoc(plannerEventDoc(plannerId, eventId), payload);
-  await updateDoc(plannerDoc(plannerId), { updatedAt: serverTimestamp() });
+  const batch = writeBatch(db);
+  batch.set(plannerEventDoc(plannerId, eventId), payload);
+  batch.update(plannerDoc(plannerId), { updatedAt: serverTimestamp() });
+  await batch.commit();
   return eventId;
 };
 
@@ -242,16 +244,20 @@ export const updateEvent = async (
       (sanitized as unknown as Record<string, unknown>).images,
     );
   }
-  await updateDoc(plannerEventDoc(plannerId, eventId), {
+  const batch = writeBatch(db);
+  batch.update(plannerEventDoc(plannerId, eventId), {
     ...sanitized,
     updatedAt: serverTimestamp(),
   });
-  await updateDoc(plannerDoc(plannerId), { updatedAt: serverTimestamp() });
+  batch.update(plannerDoc(plannerId), { updatedAt: serverTimestamp() });
+  await batch.commit();
 };
 
 export const deleteEvent = async (plannerId: string, eventId: string): Promise<void> => {
-  await deleteDoc(plannerEventDoc(plannerId, eventId));
-  await updateDoc(plannerDoc(plannerId), { updatedAt: serverTimestamp() });
+  const batch = writeBatch(db);
+  batch.delete(plannerEventDoc(plannerId, eventId));
+  batch.update(plannerDoc(plannerId), { updatedAt: serverTimestamp() });
+  await batch.commit();
 };
 
 export const addIdea = async (
@@ -271,8 +277,10 @@ export const addIdea = async (
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
-  await setDoc(plannerIdeaDoc(plannerId, ideaId), payload);
-  await updateDoc(plannerDoc(plannerId), { updatedAt: serverTimestamp() });
+  const batch = writeBatch(db);
+  batch.set(plannerIdeaDoc(plannerId, ideaId), payload);
+  batch.update(plannerDoc(plannerId), { updatedAt: serverTimestamp() });
+  await batch.commit();
   return ideaId;
 };
 
@@ -296,16 +304,20 @@ export const updateIdea = async (
       (sanitized as unknown as Record<string, unknown>).images,
     );
   }
-  await updateDoc(plannerIdeaDoc(plannerId, ideaId), {
+  const batch = writeBatch(db);
+  batch.update(plannerIdeaDoc(plannerId, ideaId), {
     ...sanitized,
     updatedAt: serverTimestamp(),
   });
-  await updateDoc(plannerDoc(plannerId), { updatedAt: serverTimestamp() });
+  batch.update(plannerDoc(plannerId), { updatedAt: serverTimestamp() });
+  await batch.commit();
 };
 
 export const deleteIdea = async (plannerId: string, ideaId: string): Promise<void> => {
-  await deleteDoc(plannerIdeaDoc(plannerId, ideaId));
-  await updateDoc(plannerDoc(plannerId), { updatedAt: serverTimestamp() });
+  const batch = writeBatch(db);
+  batch.delete(plannerIdeaDoc(plannerId, ideaId));
+  batch.update(plannerDoc(plannerId), { updatedAt: serverTimestamp() });
+  await batch.commit();
 };
 
 export const linkCostTracker = async (plannerId: string, costTrackerId: string): Promise<void> => {

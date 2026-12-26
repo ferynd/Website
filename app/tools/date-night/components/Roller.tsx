@@ -70,6 +70,7 @@ export default function Roller() {
   const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
   const [rolling, setRolling] = useState(false);
   const [candidate, setCandidate] = useState<RollCandidate | null>(null);
+  const [decisionId, setDecisionId] = useState<string | null>(null);
   const [vetoCount, setVetoCount] = useState(0);
   const [emptyState, setEmptyState] = useState('');
 
@@ -109,6 +110,7 @@ export default function Roller() {
       setRolling(true);
       setShowReveal(false);
       setCandidate(null);
+      setDecisionId(null);
       setEmptyState('');
       setTickerText('Get Ready...');
       setActiveDateItemSlices([]);
@@ -230,6 +232,7 @@ export default function Roller() {
         modifiers: selectedModifiers,
         modifierCountRequested: selectedModifiers.length,
       });
+      setDecisionId(crypto.randomUUID());
 
       await sleep(REVEAL_DELAY_MS);
       setShowReveal(true);
@@ -257,19 +260,28 @@ export default function Roller() {
 
   const accept = async () => {
     if (!candidate) return;
-    await acceptCandidate(candidate, vetoCount);
-    setCandidate(null);
-    setVetoCount(0);
-    setShowReveal(false);
-    setActiveDateItemSlices([]);
-    setActiveModifierItemSlices([]);
+    try {
+      await acceptCandidate(candidate, vetoCount, decisionId ?? undefined);
+      setCandidate(null);
+      setDecisionId(null);
+      setVetoCount(0);
+      setShowReveal(false);
+      setActiveDateItemSlices([]);
+      setActiveModifierItemSlices([]);
+    } catch (error) {
+      setEmptyState(error instanceof Error ? error.message : 'Could not accept this date.');
+    }
   };
 
   const vetoAndRespin = async () => {
     if (!candidate) return;
-    await recordVeto(candidate);
-    setVetoCount((prev) => prev + 1);
-    await startSpinSequence();
+    try {
+      await recordVeto(candidate, decisionId ?? undefined);
+      setVetoCount((prev) => prev + 1);
+      await startSpinSequence();
+    } catch (error) {
+      setEmptyState(error instanceof Error ? error.message : 'Could not record this veto.');
+    }
   };
 
   const dateItemSlices = useMemo(() => {

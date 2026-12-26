@@ -422,7 +422,7 @@ export default function SettingsPage() {
                   onClick={() =>
                     setConfirm({
                       message: `Delete "${activeList.name}" and all its shows permanently?`,
-                      action: () => deleteList(activeList.id),
+                      action: () => withFeedback('delete-list', () => deleteList(activeList.id), 'List deleted.'),
                     })
                   }
                   className="flex w-full items-center gap-2 rounded-xl border border-error/30 bg-error/10 px-4 py-3 text-sm font-medium text-error hover:bg-error/20 transition-colors min-h-[48px]"

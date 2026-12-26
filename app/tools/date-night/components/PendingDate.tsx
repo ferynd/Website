@@ -5,6 +5,7 @@ import { Camera, Images } from 'lucide-react';
 import Button from '@/components/Button';
 import Input from '@/components/Input';
 import { REVIEW_SLOT_ORDER, useDateNight } from '../DateNightContext';
+import { reviewForSlot, reviewsComplete } from '../lib/collaborationWrites';
 import ScorePicker from './PendingDate/ScorePicker';
 
 /* ------------------------------------------------------------ */
@@ -16,9 +17,12 @@ const CANCEL_SPIN_BUTTON_TEXT = 'Cancel Spin';
 export default function PendingDate() {
   const {
     pendingRoll,
+    pendingRollCount,
     dates,
     modifiers,
     reviewSlotNames,
+    ownReviewSlot,
+    couple,
     upsertReview,
     addPhoto,
     markCompleted,
@@ -43,26 +47,26 @@ export default function PendingDate() {
     if (!pendingRoll) return;
 
     setNotes({
-      a: pendingRoll.reviews.a?.notes ?? '',
-      b: pendingRoll.reviews.b?.notes ?? '',
+      a: reviewForSlot(pendingRoll, 'a', couple?.participantUids)?.notes ?? '',
+      b: reviewForSlot(pendingRoll, 'b', couple?.participantUids)?.notes ?? '',
     });
     setLiked({
-      a: pendingRoll.reviews.a?.liked ?? '',
-      b: pendingRoll.reviews.b?.liked ?? '',
+      a: reviewForSlot(pendingRoll, 'a', couple?.participantUids)?.liked ?? '',
+      b: reviewForSlot(pendingRoll, 'b', couple?.participantUids)?.liked ?? '',
     });
     setDisliked({
-      a: pendingRoll.reviews.a?.disliked ?? '',
-      b: pendingRoll.reviews.b?.disliked ?? '',
+      a: reviewForSlot(pendingRoll, 'a', couple?.participantUids)?.disliked ?? '',
+      b: reviewForSlot(pendingRoll, 'b', couple?.participantUids)?.disliked ?? '',
     });
     setScores({
-      a: pendingRoll.reviews.a?.score ?? DEFAULT_SCORE,
-      b: pendingRoll.reviews.b?.score ?? DEFAULT_SCORE,
+      a: reviewForSlot(pendingRoll, 'a', couple?.participantUids)?.score ?? DEFAULT_SCORE,
+      b: reviewForSlot(pendingRoll, 'b', couple?.participantUids)?.score ?? DEFAULT_SCORE,
     });
-  }, [pendingRoll]);
+  }, [couple?.participantUids, pendingRoll]);
 
   const canComplete = useMemo(
-    () => Boolean(pendingRoll?.reviews?.a && pendingRoll?.reviews?.b),
-    [pendingRoll],
+    () => Boolean(pendingRoll && reviewsComplete(pendingRoll, couple?.participantUids)),
+    [couple?.participantUids, pendingRoll],
   );
 
   if (!pendingRoll) {
@@ -89,7 +93,7 @@ export default function PendingDate() {
     });
 
     const other = slot === 'a' ? 'b' : 'a';
-    if (pendingRoll.reviews?.[other]) {
+    if (reviewForSlot(pendingRoll, other, couple?.participantUids)) {
       await markCompleted(pendingRoll.id);
     }
   };
@@ -106,6 +110,11 @@ export default function PendingDate() {
           {CANCEL_SPIN_BUTTON_TEXT}
         </Button>
       </div>
+      {pendingRollCount > 1 ? (
+        <p className="text-sm text-warning">
+          {pendingRollCount} pending dates are stored. Finish or archive each one; older pending dates stay listed in History.
+        </p>
+      ) : null}
 
       <div className="rounded-lg border border-border/60 bg-surface-2/60 p-3 space-y-1">
         <p className="text-lg font-medium">{pendingRoll.date.name}</p>
@@ -173,12 +182,16 @@ export default function PendingDate() {
       )}
 
       <div className="grid md:grid-cols-2 gap-4">
-        {REVIEW_SLOT_ORDER.map((slot) => (
+        {REVIEW_SLOT_ORDER.map((slot) => {
+          const editable = ownReviewSlot === slot;
+          return (
           <div
             key={slot}
             className="rounded-lg border border-border/60 bg-surface-2/70 p-3 space-y-2"
           >
             <p className="font-medium">{reviewSlotNames[slot]}</p>
+            {editable ? (
+              <>
             <ScorePicker
               value={scores[slot]}
               onChange={(score) => setScores((p) => ({ ...p, [slot]: score }))}
@@ -201,8 +214,17 @@ export default function PendingDate() {
             <Button size="sm" onClick={() => void submitReview(slot)}>
               Save review
             </Button>
+              </>
+            ) : (
+              <p className="text-sm text-text-2">
+                {reviewForSlot(pendingRoll, slot, couple?.participantUids)
+                  ? `Saved score: ${reviewForSlot(pendingRoll, slot, couple?.participantUids)?.score}`
+                  : 'Waiting for this participant to save their own review.'}
+              </p>
+            )}
           </div>
-        ))}
+          );
+        })}
       </div>
 
       {canComplete && (
