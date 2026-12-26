@@ -54,7 +54,7 @@ Contracts: [overview](nutrition/README.md), [workflow](nutrition/workflow.md), [
 
 As of 2026-12-26. Verify heads before relying on this section.
 
-Main is `4a5b00d` (PR #276, AR-20 privacy-safe observability and F-152 release identity). AR-20 is archived. AR-01 stays `[p]` pending live `/api/ready` confirmation and the AR-02 same-release rules gate. This branch implements AR-09 collaboration-write transactions. Catalog remains 597.
+Main is `4a5b00d` (PR #276, AR-20 privacy-safe observability and F-152 release identity). AR-20 is archived. AR-01 stays `[p]` pending live `/api/ready` confirmation and the AR-02 same-release rules gate. AR-09 is `[p]` on PR #277. Catalog remains 597.
 
 V5 is done: the #79 live beta validation passed every flow in the isolated project `jlb-calorietracker-beta`. #79 is archived. #82 source work merged as PR #261 (`27222c3`) and is archived; its rules deploy stays gated. Production was never contacted, and all shipped write flags stay false.
 
@@ -62,7 +62,7 @@ The curated catalog stands at 597 profiles on main. Wave 1 imported 4 of 25. Wav
 
 Next, in rough order:
 
-1. AR-09 collaboration-write PR: wait for CI, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot].
+1. AR-09 collaboration-write PR #277: wait for CI, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot].
 2. #60 Part B: parked and approval-gated. ANSWER Q-011 said proceed with changes, not ready for production writes.
 3. Catalog pools: 147 remaining held items, plus pomegranate arils and extra virgin olive oil, and 217 unresolved items after the unresolved-220 pass. Eleven of those 217 are unpublished FNDDS proposals. The 123 branded manifest items need a non-USDA research track.
 4. #61 Part B stays approval-gated. #68 still needs James's approvals for production steps. #71 stays deferred. #82 rules deploy stays gated.
@@ -277,6 +277,7 @@ Append a row at each milestone (PR opened, review sent, review clean, merged). D
 | 2026-12-25 | AR-20 / F-152 PR opened | #276 | `84106be` | Pushed environment registry, deployed SHA surfacing, error boundaries, privacy-safe taxonomy, `/api/ready`, and smoke/route-failure-rate alerts. Local checks: lint, docs/contract, unit 2312, CalorieTracker 1269, api 44, build, local smoke. AR-01 stays `[p]` pending merge and live SHA confirmation. | Wait for CI, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. |
 | 2026-12-25 | AR-20 route-failure-rate alert gated | #276 | `ef96126` | Codex P2 on `84106be`: deploy-smoke emitted `route-failure-rate` on any job failure. The annotation now fires only when smoke printed `ALERT route-failure-rate`. Checks: lint, docs/contract, actionlint. | Wait for CI on the new head, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. |
 | 2026-12-26 | AR-20 merged; AR-09 started | this PR | this branch's head | PR #276 merged as `4a5b00d`. AR-20 archived. AR-01 stays `[p]` pending live `/api/ready` and AR-02 rules verification. This branch replaces destructive collaboration writes with transactions, actor-bound reviews, invite retention, and two-client concurrency tests. | Codex review at the exact head and green CI. Stop before merge. Do not post `@codex review` from cursor[bot]. |
+| 2026-12-26 | AR-09 PR opened | #277 | `02c695e` | Pushed transactional collaboration writes for Date Night, Show Tracker, Trip Planner, and Trip Cost, plus AR-20 archive. Local checks: lint, docs/contract, unit 2329, CalorieTracker 1269, api 44, rules 230, build, Playwright public/auth/concurrency. | Wait for CI, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. |
 
 ## Logins and setup
 
