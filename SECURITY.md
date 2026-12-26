@@ -114,7 +114,7 @@ Authenticated Playwright jobs use the Firebase Auth and Firestore emulators with
 ### Date Night Roulette
 
 - Firestore paths: `artifacts/date-night/**` for `couples/main`, `settings/global`, `dates`, `modifiers`, and `rolls`.
-- Access model: only `participantUids` from `couples/main` plus admin email may read/write tool data. Signed-in non-participants see an access-denied state.
+- Access model: only `participantUids` from `couples/main` plus admin email may read/write tool data. Signed-in non-participants see an access-denied state with a sign-out action so they can switch accounts.
 - Client writes: accept and veto run in one transaction with a stable operation ID; a second pending accept is rejected while `settings/global.pendingRollId` still points at a pending roll. Reviews are bound in client code to the caller's participant slot and `reviewsByUid`. Participant admin updates re-read the couple document in a transaction.
 - **Known limitation (F-080):** `firestore.rules` still let any Date Night participant update an entire roll document, so a modified client can still write the other person's review until a future rules deploy.
 - Uploads: Storage path `artifacts/date-night/uploads/**` is participant/admin scoped, with the same server-side size/content-type ceiling as Trip Planner (see `storage.rules`).

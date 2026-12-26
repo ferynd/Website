@@ -55,6 +55,23 @@ test.describe('auth-emulator multi-role workflows', () => {
     await expect(page.getByRole('heading', { name: /Transcriber/i })).toBeVisible();
   });
 
+  test('a Date Night non-participant can sign out and switch accounts', async ({ page }) => {
+    await page.goto('/tools/date-night');
+    await signInWithForm(page, 'admin');
+    await expect(page.getByRole('heading', { name: 'Date Night Roulette' })).toBeVisible();
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByLabel('Email')).toBeVisible();
+
+    await signInWithForm(page, 'outsider');
+    await expect(page.getByRole('heading', { name: 'Date Night is limited to invited participants' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Date Night Roulette' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByLabel('Email')).toBeVisible();
+
+    await signInWithForm(page, 'admin');
+    await expect(page.getByRole('heading', { name: 'Date Night Roulette' })).toBeVisible();
+  });
+
   test('admin can create a Trip Cost trip; an outsider cannot see it', async ({ page, browser }) => {
     await page.goto('/tools/trip-cost');
     await signInWithForm(page, 'admin');

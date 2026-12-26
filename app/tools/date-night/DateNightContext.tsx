@@ -30,6 +30,8 @@ import {
   type User,
 } from 'firebase/auth';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { LogOut } from 'lucide-react';
+import Button from '@/components/Button';
 import AuthForm from '../trip-cost/components/AuthForm';
 import { auth, db, isAdmin, storage } from './lib/firebase';
 import {
@@ -508,7 +510,7 @@ export const useDateNight = () => {
 };
 
 export function DateNightAuthGate({ children }: { children: ReactNode }) {
-  const { user, authLoading, coupleLoaded, isParticipant, signIn, signUp } = useDateNight();
+  const { user, authLoading, coupleLoaded, isParticipant, signIn, signUp, signOut } = useDateNight();
   const [isLogin, setIsLogin] = useState(true);
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
@@ -541,6 +543,9 @@ export function DateNightAuthGate({ children }: { children: ReactNode }) {
       <div className="container-tight py-20 text-center space-y-3">
         <h1 className="text-2xl font-semibold">Date Night is limited to invited participants</h1>
         <p className="text-text-2">Ask an admin to add your account before using this tool.</p>
+        <Button variant="ghost" onClick={() => signOut()} className="inline-flex items-center gap-2">
+          <LogOut size={16} /> Sign out
+        </Button>
       </div>
     );
   }
