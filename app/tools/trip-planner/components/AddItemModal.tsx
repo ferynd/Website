@@ -8,6 +8,13 @@ import Select from '@/components/Select';
 import type { AddItemMode, Idea, PlannerDay, PlannerEvent, PlannerEventDraft } from '../lib/types';
 import { usePlan } from '../PlanContext';
 import { compressFile, formatFileSize } from '../lib/image';
+import {
+  buildEventInstants,
+  inspectLocalTime,
+  overnightEndDate,
+  utcIsoToZonedParts,
+  ZonedTimeError,
+} from '../lib/zonedTime';
 
 /* ------------------------------------------------------------ */
 /* CONFIGURATION: default form values and recurrence options     */
@@ -30,7 +37,7 @@ interface AddItemModalProps {
   incrementMinutes: number;
   timezone: string;
   onClose: () => void;
-  onSubmit: (payload: PlannerEventDraft, options?: { applyToSeries?: boolean }) => void;
+  onSubmit: (payload: PlannerEventDraft, options?: { applyToSeries?: boolean }) => void | Promise<void>;
   onDelete?: (applyToSeries: boolean) => void | Promise<void>;
 }
 
@@ -61,13 +68,6 @@ interface UploadSummary {
   warning: boolean;
   status: UploadSummaryStatus;
   url?: string;
-}
-
-function buildIsoFromDateTime(day: PlannerDay | undefined, time: string) {
-  if (!day) return new Date().toISOString();
-  const iso = `${day.date}T${time}`;
-  const date = new Date(iso);
-  return date.toISOString();
 }
 
 export default function AddItemModal({
@@ -106,13 +106,21 @@ export default function AddItemModal({
   const [uploadSummaries, setUploadSummaries] = useState<UploadSummary[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
+  const [formError, setFormError] = useState('');
+  const [ambiguousChoice, setAmbiguousChoice] = useState<'earlier' | 'later'>('earlier');
 
   const { uploadImage } = usePlan();
 
   useEffect(() => {
     if (!open) return;
-    const getTimePortion = (value: string | undefined, fallback: string) =>
-      value?.split('T')[1]?.slice(0, 5) ?? fallback;
+    const getTimePortion = (value: string | undefined, fallback: string) => {
+      if (!value) return fallback;
+      try {
+        return utcIsoToZonedParts(value, timezone).time;
+      } catch {
+        return value.split('T')[1]?.slice(0, 5) ?? fallback;
+      }
+    };
     const ideaPrefill = idea ?? null;
     const sourceEvent = initialData ?? undefined;
     const selectedTab = sourceEvent ? sourceEvent.type : mode === 'idea' ? 'activity' : mode;
@@ -147,8 +155,10 @@ export default function AddItemModal({
     setUploadedUrls(sourceEvent?.images ?? []);
     setUploadSummaries([]);
     setUploadError('');
+    setFormError('');
+    setAmbiguousChoice('earlier');
     setUploading(false);
-  }, [idea, initialData, mode, open]);
+  }, [idea, initialData, mode, open, timezone]);
 
   const tabs: { id: AddItemMode; label: string; icon: React.ElementType }[] = useMemo(
     () => [
@@ -169,11 +179,31 @@ export default function AddItemModal({
   if (!open) return null;
 
   const isEditMode = Boolean(initialData);
-  const handleSubmit = (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!day) return;
-    const startISO = buildIsoFromDateTime(day, startTime);
-    const endISO = buildIsoFromDateTime(day, endTime);
+    setFormError('');
+    let startISO: string;
+    let endISO: string;
+    try {
+      const startStatus = inspectLocalTime(day.date, startTime, timezone);
+      const endDate = overnightEndDate(day.date, startTime, endTime);
+      const endStatus = inspectLocalTime(endDate, endTime, timezone);
+      if (startStatus.status === 'nonexistent' || endStatus.status === 'nonexistent') {
+        throw new ZonedTimeError(
+          'nonexistent',
+          `That clock time does not exist in ${timezone.replace('_', ' ')} because of a daylight-saving jump.`,
+        );
+      }
+      const instants = buildEventInstants(day.date, startTime, endTime, timezone, {
+        ambiguous: ambiguousChoice,
+      });
+      startISO = instants.start;
+      endISO = instants.end;
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Those times could not be saved.');
+      return;
+    }
     const payload: PlannerEventDraft = {
       id: initialData?.id,
       type: activeTab === 'idea' ? 'activity' : activeTab,
@@ -211,7 +241,7 @@ export default function AddItemModal({
       images: uploadedUrls,
       ideaId: idea?.id,
     };
-    onSubmit(payload, { applyToSeries: applySeries && Boolean(initialData?.groupId) });
+    await onSubmit(payload, { applyToSeries: applySeries && Boolean(initialData?.groupId) });
   };
 
   const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -280,7 +310,7 @@ export default function AddItemModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 py-8">
-      <div className="w-full max-w-3xl rounded-xl3 border border-border bg-surface-1 shadow-2xl">
+      <div className="max-h-[calc(100dvh-2rem)] w-full max-w-3xl overflow-y-auto rounded-xl3 border border-border bg-surface-1 shadow-2xl">
         <header className="flex items-center justify-between border-b border-border/60 px-6 py-4">
           <div>
             <h2 className="text-xl font-semibold">{initialData ? 'Edit itinerary item' : 'Add itinerary item'}</h2>
@@ -367,7 +397,6 @@ export default function AddItemModal({
               value={startTime}
               onChange={(event) => setStartTime(event.target.value)}
               required
-              disabled={applySeries}
             />
             <Input
               label="End time"
@@ -376,11 +405,44 @@ export default function AddItemModal({
               value={endTime}
               onChange={(event) => setEndTime(event.target.value)}
               required
-              disabled={applySeries}
             />
             {applySeries && (
               <p className="text-xs text-text-3 sm:col-span-2">
-                Time changes must be made to individual events.
+                Series time edits keep each occurrence on its own day and apply this planner-local clock time.
+              </p>
+            )}
+            {day && overnightEndDate(day.date, startTime, endTime) !== day.date && (
+              <p className="text-xs text-text-3 sm:col-span-2">
+                This item ends after midnight on the next planner day.
+              </p>
+            )}
+            {day && (inspectLocalTime(day.date, startTime, timezone).status === 'ambiguous'
+              || inspectLocalTime(overnightEndDate(day.date, startTime, endTime), endTime, timezone).status === 'ambiguous') && (
+              <fieldset className="sm:col-span-2 rounded-lg border border-border/60 bg-surface-2/70 px-3 py-2 text-sm text-text">
+                <legend className="px-1 text-text-2">This clock time happens twice because of daylight saving.</legend>
+                <label className="mr-4 inline-flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="ambiguous-time"
+                    checked={ambiguousChoice === 'earlier'}
+                    onChange={() => setAmbiguousChoice('earlier')}
+                  />
+                  Use the earlier occurrence
+                </label>
+                <label className="inline-flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="ambiguous-time"
+                    checked={ambiguousChoice === 'later'}
+                    onChange={() => setAmbiguousChoice('later')}
+                  />
+                  Use the later occurrence
+                </label>
+              </fieldset>
+            )}
+            {formError && (
+              <p className="sm:col-span-2 rounded-lg border border-error/40 bg-error/10 px-4 py-2 text-sm text-error">
+                {formError}
               </p>
             )}
           </div>

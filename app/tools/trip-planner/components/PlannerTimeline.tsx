@@ -6,6 +6,15 @@ import { GripVertical, Hand } from 'lucide-react';
 import Button from '@/components/Button';
 import type { AddItemMode, Planner, PlannerDay, PlannerEvent } from '../lib/types';
 import { getEventIcon } from '../lib/icons';
+import {
+  addZonedMinutes,
+  durationMinutes,
+  formatPlannerDateLabel,
+  formatZonedTime,
+  minutesFromVisibleStart,
+  snapIsoToZonedIncrement,
+} from '../lib/zonedTime';
+import { derivePlannerDays } from '../lib/plannerDays';
 
 /* ------------------------------------------------------------ */
 /* CONFIGURATION: layout metrics & keyboard movement semantics   */
@@ -18,12 +27,6 @@ const KEYBOARD_NUDGE_MULTIPLIER = 1; // arrows move one increment at a time
 const CLIPPED_BADGE_LABEL = '⏰ clipped';
 const FOCUS_RING_CLASS =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1';
-
-const DATE_FORMAT = new Intl.DateTimeFormat(undefined, {
-  weekday: 'short',
-  month: 'short',
-  day: 'numeric',
-});
 
 interface DragState {
   dayId: string;
@@ -62,110 +65,14 @@ type DayDescriptor = {
   day: PlannerDayMeta;
 };
 
-const buildDate = (value: string) => new Date(value);
-
-const toIso = (date: Date) => date.toISOString();
-
-const addMinutes = (iso: string, minutes: number) => {
-  const date = buildDate(iso);
-  date.setMinutes(date.getMinutes() + minutes);
-  return toIso(date);
-};
-
-const diffMinutes = (start: string, end: string) =>
-  (buildDate(end).getTime() - buildDate(start).getTime()) / 60000;
-
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
-const TIMEZONE_FORMATTER_CACHE = new Map<string, Intl.DateTimeFormat>();
-
-const OFFSET_FORMAT_OPTIONS: Intl.DateTimeFormatOptions = {
-  timeZone: 'UTC',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-  hour12: false,
-  timeZoneName: 'shortOffset',
-};
-
-const getFormatterForZone = (timeZone: string) => {
-  const existing = TIMEZONE_FORMATTER_CACHE.get(timeZone);
-  if (existing) {
-    return existing;
-  }
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    ...OFFSET_FORMAT_OPTIONS,
-    timeZone,
-  });
-  TIMEZONE_FORMATTER_CACHE.set(timeZone, formatter);
-  return formatter;
-};
-
-const getTimeZoneOffsetMinutes = (date: Date, timeZone: string) => {
-  const formatter = getFormatterForZone(timeZone);
-  const parts = formatter.formatToParts(date);
-  const map: Record<string, number> = {};
-  for (const part of parts) {
-    if (part.type === 'literal') continue;
-    if (part.type === 'timeZoneName') {
-      const match = part.value.match(/GMT([+-])(\d{2})(?::(\d{2}))?/);
-      if (match) {
-        const sign = match[1] === '-' ? -1 : 1;
-        const hours = parseInt(match[2] ?? '0', 10);
-        const minutes = parseInt(match[3] ?? '0', 10);
-        map.offset = sign * (hours * 60 + minutes);
-      }
-      continue;
-    }
-    map[part.type] = parseInt(part.value, 10);
-  }
-  const year = map.year ?? 1970;
-  const month = (map.month ?? 1) - 1;
-  const day = map.day ?? 1;
-  const hour = map.hour ?? 0;
-  const minute = map.minute ?? 0;
-  const second = map.second ?? 0;
-  const assumedUtc = Date.UTC(year, month, day, hour, minute, second);
-  const actual = date.getTime();
-  if (Number.isFinite(map.offset)) {
-    return map.offset as number;
-  }
-  return Math.round((assumedUtc - actual) / 60000);
-};
-
-const snapISO = (iso: string, timeZone: string, incrementMinutes: number) => {
-  const baseDate = buildDate(iso);
-  if (Number.isNaN(baseDate.getTime()) || !Number.isFinite(incrementMinutes) || incrementMinutes <= 0) {
-    return iso;
-  }
-  const incrementMs = incrementMinutes * 60000;
-  let offsetMinutes = getTimeZoneOffsetMinutes(baseDate, timeZone);
-  const localMs = baseDate.getTime() + offsetMinutes * 60000;
-  const roundedLocal = Math.round(localMs / incrementMs) * incrementMs;
-  let candidate = new Date(roundedLocal - offsetMinutes * 60000);
-  for (let i = 0; i < 3; i += 1) {
-    const refreshedOffset = getTimeZoneOffsetMinutes(candidate, timeZone);
-    if (refreshedOffset === offsetMinutes) {
-      break;
-    }
-    offsetMinutes = refreshedOffset;
-    candidate = new Date(roundedLocal - offsetMinutes * 60000);
-  }
-  return candidate.toISOString();
-};
-
-const minutesFromVisibleStart = (iso: string, visibleStartHour: number) => {
-  const date = buildDate(iso);
-  const baseline = new Date(date);
-  baseline.setHours(visibleStartHour, 0, 0, 0);
-  return (date.getTime() - baseline.getTime()) / 60000;
-};
+const snapISO = (iso: string, timeZone: string, incrementMinutes: number) =>
+  snapIsoToZonedIncrement(iso, timeZone, incrementMinutes);
 
 const buildDayDescriptors = (planner: Planner, events: PlannerEvent[]): DayDescriptor[] => {
-  const mappedDays: Record<string, PlannerDayMeta> = { ...(planner.days ?? {}) };
+  const derived = derivePlannerDays(planner);
+  const mappedDays: Record<string, PlannerDayMeta> = { ...derived.days };
   const seen = new Set<string>();
   const descriptors: DayDescriptor[] = [];
 
@@ -185,26 +92,14 @@ const buildDayDescriptors = (planner: Planner, events: PlannerEvent[]): DayDescr
     }
   };
 
-  if (planner.dayOrder?.length) {
-    for (const id of planner.dayOrder) {
+  if (derived.dayOrder.length) {
+    for (const id of derived.dayOrder) {
       pushDescriptor(id);
     }
   }
 
   for (const event of events) {
     pushDescriptor(event.dayId);
-  }
-
-  if (!descriptors.length) {
-    // Fall back to range between planner start/end
-    const start = buildDate(planner.startDate);
-    const end = buildDate(planner.endDate);
-    const cursor = new Date(start);
-    while (cursor <= end) {
-      const id = cursor.toISOString().slice(0, 10);
-      descriptors.push({ id, day: { id, date: id } });
-      cursor.setDate(cursor.getDate() + 1);
-    }
   }
 
   return descriptors;
@@ -318,12 +213,12 @@ export default function PlannerTimeline({
       const deltaMinutes = deltaIncrements * localIncrementMinutes;
       if (drag.mode === 'move') {
         const newStart = snapISO(
-          addMinutes(drag.originalStart, deltaMinutes),
+          addZonedMinutes(drag.originalStart, deltaMinutes, timezoneRef.current),
           timezoneRef.current,
           localIncrementMinutes,
         );
         const newEnd = snapISO(
-          addMinutes(drag.originalEnd, deltaMinutes),
+          addZonedMinutes(drag.originalEnd, deltaMinutes, timezoneRef.current),
           timezoneRef.current,
           localIncrementMinutes,
         );
@@ -331,14 +226,15 @@ export default function PlannerTimeline({
         drag.pendingEnd = newEnd;
         drag.applyPreview(newStart, newEnd);
       } else {
-        const rawEnd = addMinutes(drag.originalEnd, deltaMinutes);
+        const rawEnd = addZonedMinutes(drag.originalEnd, deltaMinutes, timezoneRef.current);
         const snappedEnd = snapISO(rawEnd, timezoneRef.current, localIncrementMinutes);
-        const minimumEndIso = addMinutes(
+        const minimumEndIso = addZonedMinutes(
           drag.originalStart,
           Math.max(drag.minimumDurationMinutes, localIncrementMinutes),
+          timezoneRef.current,
         );
-        const minimumEndDate = buildDate(minimumEndIso);
-        const snappedEndDate = buildDate(snappedEnd);
+        const minimumEndDate = new Date(minimumEndIso);
+        const snappedEndDate = new Date(snappedEnd);
         const safeEnd =
           snappedEndDate.getTime() <= minimumEndDate.getTime()
             ? snapISO(minimumEndIso, timezoneRef.current, localIncrementMinutes)
@@ -459,6 +355,7 @@ export default function PlannerTimeline({
                 dragState.current = state;
               }}
               snapToIncrement={snapToIncrement}
+              timezone={timezone}
             />
           ))}
         </div>
@@ -486,6 +383,7 @@ interface DayColumnProps {
   onResize: (eventId: string, newEnd: string) => void;
   onStartDrag: (state: DragState) => void;
   snapToIncrement: (iso: string) => string;
+  timezone: string;
 }
 
 const DayColumn = memo(function DayColumn({
@@ -502,6 +400,7 @@ const DayColumn = memo(function DayColumn({
   onResize,
   onStartDrag,
   snapToIncrement,
+  timezone,
 }: DayColumnProps) {
   const [drafts, setDrafts] = useState<Record<string, DraftRecord>>({});
 
@@ -520,7 +419,7 @@ const DayColumn = memo(function DayColumn({
   }, [events]);
 
   const sortedEvents = useMemo(
-    () => [...events].sort((a, b) => buildDate(a.start).getTime() - buildDate(b.start).getTime()),
+    () => [...events].sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime()),
     [events],
   );
 
@@ -619,7 +518,7 @@ const DayColumn = memo(function DayColumn({
         <div className="flex items-center justify-between gap-3">
           <div>
             <p className="text-xs uppercase tracking-wide text-text-3">
-              {DATE_FORMAT.format(new Date(descriptor.day.date))}
+              {formatPlannerDateLabel(descriptor.day.date)}
             </p>
             <h3 className="text-lg font-semibold text-text">{descriptor.day.headline ?? 'Untitled day'}</h3>
           </div>
@@ -654,10 +553,10 @@ const DayColumn = memo(function DayColumn({
         {effectiveEvents.map((event) => {
           const original = originalMap.get(event.id) ?? event;
           const Icon = getEventIcon(event);
-          const offsetMinutes = minutesFromVisibleStart(event.start, visibleHours.start);
-          const durationMinutes = Math.max(diffMinutes(event.start, event.end), incrementMinutes);
+          const offsetMinutes = minutesFromVisibleStart(event.start, visibleHours.start, timezone, descriptor.day.date);
+          const durationMinutesValue = Math.max(durationMinutes(event.start, event.end), incrementMinutes);
           const rawTop = offsetMinutes * pixelsPerMinute;
-          const rawHeight = Math.max(durationMinutes * pixelsPerMinute, MIN_SLOT_HEIGHT * 1.5);
+          const rawHeight = Math.max(durationMinutesValue * pixelsPerMinute, MIN_SLOT_HEIGHT * 1.5);
           const rawBottom = rawTop + rawHeight;
           const visibleTop = 0;
           const visibleBottom = timelineHeight;
@@ -694,8 +593,8 @@ const DayColumn = memo(function DayColumn({
                   keyboardEvent.preventDefault();
                   const direction = keyboardEvent.key === 'ArrowUp' ? -1 : 1;
                   const delta = direction * KEYBOARD_NUDGE_MULTIPLIER * incrementMinutes;
-                  const nextStart = snapToIncrement(addMinutes(original.start, delta));
-                  const nextEnd = snapToIncrement(addMinutes(original.end, delta));
+                  const nextStart = snapToIncrement(addZonedMinutes(original.start, delta, timezone));
+                  const nextEnd = snapToIncrement(addZonedMinutes(original.end, delta, timezone));
                   onMove(original.id, nextStart, nextEnd);
                 }
                 if (keyboardEvent.key === 'Enter') {
@@ -709,8 +608,8 @@ const DayColumn = memo(function DayColumn({
               }}
             >
               <p id={descriptionId} className="sr-only">
-                {new Date(event.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} to{' '}
-                {new Date(event.end).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                {formatZonedTime(event.start, timezone)} to{' '}
+                {formatZonedTime(event.end, timezone)}
               </p>
               {isClipped && (
                 <span id={clipNoteId} className="sr-only">
@@ -729,8 +628,8 @@ const DayColumn = memo(function DayColumn({
                 <div className="flex items-center gap-2 text-sm text-text-3">
                   <GripVertical size={16} />
                   <span>
-                    {new Date(event.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} –{' '}
-                    {new Date(event.end).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                    {formatZonedTime(event.start, timezone)} –{' '}
+                    {formatZonedTime(event.end, timezone)}
                   </span>
                 </div>
                 <button

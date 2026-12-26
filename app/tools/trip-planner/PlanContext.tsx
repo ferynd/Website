@@ -58,6 +58,7 @@ import {
   watchEvents,
   watchIdeas,
   watchPlanner,
+  watchUserPlanners,
   updateIdea,
   appendChangelogEntry,
 } from './lib/db';
@@ -73,11 +74,15 @@ import type {
   DaySchedule,
   Idea,
   Planner,
+  PlannerDay,
   PlannerEvent,
   PlannerParticipant,
   PlannerSettings,
   TravelMode,
 } from './lib/types';
+import { derivePlannerDays, enumeratePlannerDays } from './lib/plannerDays';
+import { buildSeriesOccurrencePatches } from './lib/recurrence';
+import { readSelectedPlannerId, writeSelectedPlannerId } from './lib/selectedPlannerStorage';
 
 const EVENT_ICON_BY_TYPE: Record<PlannerEvent['type'], string> = {
   block: 'CalendarClock',
@@ -128,6 +133,8 @@ interface PlanContextValue {
   authLoading: boolean;
   plannerId: string | null;
   planner: Planner | null;
+  planners: Planner[];
+  plannersReady: boolean;
   events: PlannerEventRecord[];
   activityIdeas: IdeaRecord[];
   daySchedules: DaySchedule[];
@@ -273,6 +280,9 @@ export const PlanProvider = ({
   const [authLoading, setAuthLoading] = useState(!auth.currentUser);
   const [activePlannerId, setActivePlannerId] = useState<string | null>(plannerId ?? null);
   const [planner, setPlanner] = useState<Planner | null>(null);
+  const [plannerDocReady, setPlannerDocReady] = useState(false);
+  const [planners, setPlanners] = useState<Planner[]>([]);
+  const [plannersReady, setPlannersReady] = useState(false);
   const [events, setEvents] = useState<PlannerEventRecord[]>([]);
   const [activityIdeas, setActivityIdeas] = useState<IdeaRecord[]>([]);
   const mountedRef = useRef(false);
@@ -300,91 +310,189 @@ export const PlanProvider = ({
   }, [plannerId]);
 
   useEffect(() => {
-    if (!activePlannerId) {
-      if (mountedRef.current) {
-        setPlanner(null);
-      }
+    if (!user) {
+      setPlanners([]);
+      setPlannersReady(false);
       return undefined;
     }
-    const unsubscribe = watchPlanner(activePlannerId, (plannerData) => {
-      if (!mountedRef.current) {
-        return;
-      }
-      if (!plannerData) {
-        setPlanner(null);
-        return;
-      }
-      setPlanner({
-        ...plannerData,
-        createdAt: normalizeTimestamp(plannerData.createdAt),
-        updatedAt: normalizeTimestamp(plannerData.updatedAt),
-      });
+    setPlannersReady(false);
+    const stored = readSelectedPlannerId(user.uid);
+    if (stored && !plannerId) {
+      setActivePlannerId(stored);
+    }
+    const unsubscribe = watchUserPlanners(user.uid, (next) => {
+      if (!mountedRef.current) return;
+      setPlanners(next);
+      setActivePlannerId((current) => current ?? next[0]?.id ?? null);
+      setPlannersReady(true);
     });
     return () => unsubscribe();
-  }, [activePlannerId, mountedRef]);
+  }, [plannerId, user]);
+
+  useEffect(() => {
+    if (!plannersReady) return;
+    writeSelectedPlannerId(user?.uid, activePlannerId);
+  }, [activePlannerId, plannersReady, user?.uid]);
 
   useEffect(() => {
     if (!activePlannerId) {
+      if (mountedRef.current) {
+        setPlanner(null);
+        setPlannerDocReady(false);
+      }
+      return undefined;
+    }
+    setPlannerDocReady(false);
+    let receivedPlanner = false;
+    let cancelled = false;
+    let unsubscribe: () => void = () => undefined;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
+    const subscribe = () => {
+      unsubscribe = watchPlanner(activePlannerId, (plannerData, error) => {
+        if (!mountedRef.current || cancelled) {
+          return;
+        }
+        if (error) {
+          unsubscribe();
+          if (attempt < 6) {
+            attempt += 1;
+            retryTimer = setTimeout(subscribe, 150 * attempt);
+          }
+          return;
+        }
+        if (!plannerData) {
+          if (!receivedPlanner) {
+            return;
+          }
+          setPlanner(null);
+          setPlannerDocReady(false);
+          return;
+        }
+        attempt = 0;
+        receivedPlanner = true;
+        setPlanner({
+          ...plannerData,
+          createdAt: normalizeTimestamp(plannerData.createdAt),
+          updatedAt: normalizeTimestamp(plannerData.updatedAt),
+        });
+        setPlannerDocReady(true);
+      });
+    };
+    subscribe();
+    return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      unsubscribe();
+    };
+  }, [activePlannerId, mountedRef]);
+
+  useEffect(() => {
+    if (!activePlannerId || !plannerDocReady) {
       if (mountedRef.current) {
         setEvents([]);
       }
       return undefined;
     }
-    const unsubscribe = watchEvents(activePlannerId, (eventList) => {
-      if (!mountedRef.current) {
-        return;
-      }
-      const normalizedEvents: PlannerEventRecord[] = eventList.map((event) => {
-        const raw = event as unknown as Record<string, unknown>;
-        const startISO = ensureString('startISO' in raw ? raw.startISO : event.start);
-        const endISO = ensureString('endISO' in raw ? raw.endISO : event.end);
-        const plannerIdValue = ensureString(raw.plannerId, activePlannerId ?? '');
-        return {
-          ...event,
-          plannerId: plannerIdValue,
-          start: startISO,
-          end: endISO,
-          startISO,
-          endISO,
-          images: ensureStringArray(raw.images ?? event.images),
-          createdBy: ensureString(raw.createdBy, 'unknown'),
-          createdAt: normalizeTimestamp(raw.createdAt),
-          updatedAt: normalizeTimestamp(raw.updatedAt),
-        };
+    let cancelled = false;
+    let unsubscribe: () => void = () => undefined;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
+    const subscribe = () => {
+      unsubscribe = watchEvents(activePlannerId, (eventList, error) => {
+        if (!mountedRef.current || cancelled) {
+          return;
+        }
+        if (error) {
+          unsubscribe();
+          if (attempt < 6) {
+            attempt += 1;
+            retryTimer = setTimeout(subscribe, 150 * attempt);
+            return;
+          }
+          toastError('Could not load itinerary items for this planner.');
+          return;
+        }
+        attempt = 0;
+        const normalizedEvents: PlannerEventRecord[] = eventList.map((event) => {
+          const raw = event as unknown as Record<string, unknown>;
+          const startISO = ensureString('startISO' in raw ? raw.startISO : event.start);
+          const endISO = ensureString('endISO' in raw ? raw.endISO : event.end);
+          const plannerIdValue = ensureString(raw.plannerId, activePlannerId ?? '');
+          return {
+            ...event,
+            plannerId: plannerIdValue,
+            start: startISO,
+            end: endISO,
+            startISO,
+            endISO,
+            images: ensureStringArray(raw.images ?? event.images),
+            createdBy: ensureString(raw.createdBy, 'unknown'),
+            createdAt: normalizeTimestamp(raw.createdAt),
+            updatedAt: normalizeTimestamp(raw.updatedAt),
+          };
+        });
+        setEvents(normalizedEvents);
       });
-      setEvents(normalizedEvents);
-    });
-    return () => unsubscribe();
-  }, [activePlannerId, mountedRef]);
+    };
+    subscribe();
+    return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      unsubscribe();
+    };
+  }, [activePlannerId, mountedRef, plannerDocReady]);
 
   useEffect(() => {
-    if (!activePlannerId) {
+    if (!activePlannerId || !plannerDocReady) {
       if (mountedRef.current) {
         setActivityIdeas([]);
       }
       return undefined;
     }
-    const unsubscribe = watchIdeas(activePlannerId, (ideasList) => {
-      if (!mountedRef.current) {
-        return;
-      }
-      const normalizedIdeas: IdeaRecord[] = ideasList.map((idea) => {
-        const raw = idea as unknown as Record<string, unknown>;
-        const plannerIdValue = ensureString(raw.plannerId);
-        return {
-          ...idea,
-          plannerId: plannerIdValue || undefined,
-          tags: ensureStringArray(raw.tags ?? idea.tags),
-          images: ensureStringArray(raw.images ?? idea.images),
-          createdBy: ensureString(raw.createdBy, 'unknown'),
-          createdAt: normalizeTimestamp(raw.createdAt),
-          updatedAt: normalizeTimestamp(raw.updatedAt),
-        };
+    let cancelled = false;
+    let unsubscribe: () => void = () => undefined;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
+    const subscribe = () => {
+      unsubscribe = watchIdeas(activePlannerId, (ideasList, error) => {
+        if (!mountedRef.current || cancelled) {
+          return;
+        }
+        if (error) {
+          unsubscribe();
+          if (attempt < 6) {
+            attempt += 1;
+            retryTimer = setTimeout(subscribe, 150 * attempt);
+            return;
+          }
+          toastError('Could not load activity ideas for this planner.');
+          return;
+        }
+        attempt = 0;
+        const normalizedIdeas: IdeaRecord[] = ideasList.map((idea) => {
+          const raw = idea as unknown as Record<string, unknown>;
+          const plannerIdValue = ensureString(raw.plannerId);
+          return {
+            ...idea,
+            plannerId: plannerIdValue || undefined,
+            tags: ensureStringArray(raw.tags ?? idea.tags),
+            images: ensureStringArray(raw.images ?? idea.images),
+            createdBy: ensureString(raw.createdBy, 'unknown'),
+            createdAt: normalizeTimestamp(raw.createdAt),
+            updatedAt: normalizeTimestamp(raw.updatedAt),
+          };
+        });
+        setActivityIdeas(normalizedIdeas);
       });
-      setActivityIdeas(normalizedIdeas);
-    });
-    return () => unsubscribe();
-  }, [activePlannerId, mountedRef]);
+    };
+    subscribe();
+    return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      unsubscribe();
+    };
+  }, [activePlannerId, mountedRef, plannerDocReady]);
 
   const daySchedules = useMemo(
     () => buildSchedules(planner, events),
@@ -398,7 +506,37 @@ export const PlanProvider = ({
   const createPlannerAndSelect = useCallback(
     async (input: CreatePlannerInput) => {
       const ref = await createPlanner(input);
+      const { dayOrder, days } = enumeratePlannerDays(input.startDate.slice(0, 10), input.endDate.slice(0, 10));
+      const now = new Date().toISOString();
+      const created: Planner = {
+        id: ref.id,
+        name: input.name,
+        ownerUid: input.ownerUid,
+        participantUids: [input.ownerUid],
+        participants: [{
+          uid: input.ownerUid,
+          displayName: input.ownerDisplayName?.trim() || 'Owner',
+          role: 'owner',
+        }],
+        startDate: input.startDate,
+        endDate: input.endDate,
+        timezone: input.timezone,
+        settings: {
+          incrementMinutes: input.settings?.incrementMinutes ?? 30,
+          visibleHours: input.settings?.visibleHours ?? { start: 6, end: 22 },
+          timezone: input.settings?.timezone ?? input.timezone,
+        },
+        dayOrder,
+        days,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setPlanner(created);
       setActivePlannerId(ref.id);
+      setPlanners((current) => {
+        if (current.some((entry) => entry.id === ref.id)) return current;
+        return [...current, created].sort((a, b) => a.name.localeCompare(b.name));
+      });
       return ref.id;
     },
     [],
@@ -479,8 +617,12 @@ export const PlanProvider = ({
       await runTransaction(db, async (tx) => {
         const snap = await tx.get(plannerDoc(activePlannerId));
         if (!snap.exists()) throw new Error('Planner not found');
-        const data = snap.data() as { participants?: PlannerParticipant[]; participantUids?: string[] };
-        const next = addPlannerParticipant(data.participants, data.participantUids, participant);
+        const data = snap.data() as {
+          participants?: PlannerParticipant[];
+          participantUids?: string[];
+          ownerUid?: string;
+        };
+        const next = addPlannerParticipant(data.participants, data.participantUids, participant, data.ownerUid);
         tx.update(plannerDoc(activePlannerId), {
           participants: next.participants,
           participantUids: next.participantUids,
@@ -593,18 +735,54 @@ export const PlanProvider = ({
         ...(detachFromSeries ? { groupId: deleteField() } : {}),
       };
 
-      const batch = writeBatch(db);
       if (applyToSeries) {
         const seriesQuery = query(plannerEventsCol(plannerId), where('groupId', '==', targetGroupId));
         const snapshot = await getDocs(seriesQuery);
-        snapshot.docs.forEach((docSnap) => {
-          batch.update(docSnap.ref, updatePayload);
+        const seriesEvents = snapshot.docs.map((docSnap) => {
+          const data = docSnap.data() as PlannerEvent & { startISO?: string; endISO?: string };
+          return {
+            ...data,
+            id: docSnap.id,
+            start: data.startISO ?? data.start,
+            end: data.endISO ?? data.end,
+          } as PlannerEvent;
         });
+        const selected = seriesEvents.find((event) => event.id === eventId);
+        if (!selected) {
+          throw new Error('That series occurrence is no longer attached to this planner.');
+        }
+        const derived = planner ? derivePlannerDays(planner) : { days: {} as Record<string, PlannerDay> };
+        const timeZone = planner?.settings?.timezone ?? planner?.timezone ?? selected.timezone;
+        const occurrencePatches = buildSeriesOccurrencePatches({
+          selected,
+          series: seriesEvents,
+          days: derived.days,
+          patch,
+          timeZone,
+        });
+        const CHUNK = 400;
+        for (let index = 0; index < occurrencePatches.length; index += CHUNK) {
+          const batch = writeBatch(db);
+          for (const occurrence of occurrencePatches.slice(index, index + CHUNK)) {
+            batch.update(
+              plannerEventDoc(plannerId, occurrence.eventId),
+              {
+                ...buildEventPatch(occurrence.patch),
+                updatedAt: serverTimestamp(),
+              },
+            );
+          }
+          if (index + CHUNK >= occurrencePatches.length) {
+            batch.update(plannerDoc(plannerId), { updatedAt: serverTimestamp() });
+          }
+          await batch.commit();
+        }
       } else {
+        const batch = writeBatch(db);
         batch.update(plannerEventDoc(plannerId, eventId), updatePayload);
+        batch.update(plannerDoc(plannerId), { updatedAt: serverTimestamp() });
+        await batch.commit();
       }
-      batch.update(plannerDoc(plannerId), { updatedAt: serverTimestamp() });
-      await batch.commit();
       await appendAuditAfterCommit('Event', {
         type: applyToSeries ? 'planner.event.series.update' : 'planner.event.update',
         details: {
@@ -616,7 +794,7 @@ export const PlanProvider = ({
         },
       });
     },
-    [appendAuditAfterCommit, ensurePlannerId, requireActor],
+    [appendAuditAfterCommit, ensurePlannerId, planner, requireActor],
   );
 
   const updateActivity = useCallback(
@@ -735,6 +913,7 @@ export const PlanProvider = ({
       }
       if (typeof patch.timezone === 'string') {
         updates['settings.timezone'] = patch.timezone;
+        updates.timezone = patch.timezone;
       }
       await updateDoc(
         plannerDoc(plannerRef),
@@ -939,6 +1118,8 @@ export const PlanProvider = ({
       authLoading,
       plannerId: activePlannerId,
       planner,
+      planners,
+      plannersReady,
       events,
       activityIdeas,
       daySchedules,
@@ -978,6 +1159,8 @@ export const PlanProvider = ({
       authLoading,
       activePlannerId,
       planner,
+      planners,
+      plannersReady,
       events,
       activityIdeas,
       daySchedules,

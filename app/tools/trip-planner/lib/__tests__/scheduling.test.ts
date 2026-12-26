@@ -4,17 +4,19 @@
 
 import { describe, expect, it } from 'vitest';
 import { computeIdeaSlot } from '../scheduling';
+import { zonedLocalToUtcIso } from '../zonedTime';
 
 const BASE_INPUT = {
   dayDate: '2024-05-20',
   visibleStartHour: 8,
   visibleEndHour: 20,
   incrementMinutes: 30,
+  timeZone: 'UTC',
 };
 
 const durationMinutes = 120;
 
-const toISO = (time: string) => new Date(time).toISOString();
+const utc = (time: string) => zonedLocalToUtcIso('2024-05-20', time, 'UTC');
 
 describe('computeIdeaSlot', () => {
   it('places a new idea after the final block when the day is full', () => {
@@ -22,13 +24,13 @@ describe('computeIdeaSlot', () => {
       ...BASE_INPUT,
       durationMinutes,
       existingEvents: [
-        { start: '2024-05-20T08:00:00', end: '2024-05-20T10:00:00' },
-        { start: '2024-05-20T10:00:00', end: '2024-05-20T12:00:00' },
-        { start: '2024-05-20T12:00:00', end: '2024-05-20T20:00:00' },
+        { start: utc('08:00'), end: utc('10:00') },
+        { start: utc('10:00'), end: utc('12:00') },
+        { start: utc('12:00'), end: utc('20:00') },
       ],
     });
 
-    expect(result.start.getTime()).toBe(new Date('2024-05-20T20:00:00').getTime());
+    expect(result.start.toISOString()).toBe(utc('20:00'));
     expect(result.end.getTime() - result.start.getTime()).toBe(durationMinutes * 60000);
   });
 
@@ -37,14 +39,12 @@ describe('computeIdeaSlot', () => {
       ...BASE_INPUT,
       durationMinutes,
       existingEvents: [
-        { start: '2024-05-20T08:00:00', end: '2024-05-20T19:00:00' },
-        { start: '2024-05-20T19:00:00', end: '2024-05-20T21:10:00' },
+        { start: utc('08:00'), end: utc('19:00') },
+        { start: utc('19:00'), end: utc('21:10') },
       ],
     });
 
-    const lastEventEndRounded = toISO('2024-05-20T21:30:00');
-
-    expect(result.start.toISOString()).toBe(lastEventEndRounded);
+    expect(result.start.toISOString()).toBe(utc('21:30'));
     expect(result.end.getTime() - result.start.getTime()).toBe(durationMinutes * 60000);
   });
 
@@ -53,12 +53,29 @@ describe('computeIdeaSlot', () => {
       ...BASE_INPUT,
       durationMinutes,
       existingEvents: [
-        { start: '2024-05-20T08:00:00', end: '2024-05-20T09:00:00' },
-        { start: '2024-05-20T11:00:00', end: '2024-05-20T12:00:00' },
+        { start: utc('08:00'), end: utc('09:00') },
+        { start: utc('11:00'), end: utc('12:00') },
       ],
     });
 
-    expect(result.start.getTime()).toBe(new Date('2024-05-20T09:00:00').getTime());
+    expect(result.start.toISOString()).toBe(utc('09:00'));
+  });
+
+  it('places the same Tokyo wall clock even when existing events are stored as UTC instants', () => {
+    const result = computeIdeaSlot({
+      dayDate: '2024-05-20',
+      visibleStartHour: 8,
+      visibleEndHour: 20,
+      incrementMinutes: 30,
+      durationMinutes: 60,
+      timeZone: 'Asia/Tokyo',
+      existingEvents: [
+        {
+          start: zonedLocalToUtcIso('2024-05-20', '08:00', 'Asia/Tokyo'),
+          end: zonedLocalToUtcIso('2024-05-20', '09:00', 'Asia/Tokyo'),
+        },
+      ],
+    });
+    expect(result.start.toISOString()).toBe(zonedLocalToUtcIso('2024-05-20', '09:00', 'Asia/Tokyo'));
   });
 });
-
