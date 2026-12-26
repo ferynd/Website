@@ -22,7 +22,7 @@ import type { FilterStatus, FilterType, Show, SortOption, ViewMode } from './typ
 const VIEW_MODE_STORAGE_KEY = 'shows-view-mode';
 
 export default function WatchlistPage() {
-  const { user, userProfile, logOut, shows, showsLoading, activeList } = useShows();
+  const { user, userProfile, logOut, shows, showsLoading, activeList, inviteError } = useShows();
 
   const [statusFilter, setStatusFilter] = useState<FilterStatus>('all');
   const [typeFilter, setTypeFilter] = useState<FilterType>('all');
@@ -140,6 +140,11 @@ export default function WatchlistPage() {
       </div>
 
       <section className="px-4 py-4 space-y-4 max-w-2xl mx-auto">
+        {inviteError ? (
+          <p role="alert" className="rounded-lg border border-error/30 bg-error/15 px-3 py-2 text-sm text-error">
+            Could not finish a list invite: {inviteError}. The invite is still available to retry.
+          </p>
+        ) : null}
         {/* Greeting */}
         {user && (
           <p className="text-sm text-text-2">

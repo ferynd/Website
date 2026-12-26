@@ -10,14 +10,13 @@ import {
   type ReactNode,
 } from 'react';
 import {
-  addDoc,
   arrayUnion,
   deleteDoc,
   doc,
-  increment,
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -31,8 +30,21 @@ import {
   type User,
 } from 'firebase/auth';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { LogOut } from 'lucide-react';
+import Button from '@/components/Button';
 import AuthForm from '../trip-cost/components/AuthForm';
-import { auth, isAdmin, storage } from './lib/firebase';
+import { auth, db, isAdmin, storage } from './lib/firebase';
+import {
+  mergeParticipant,
+  nextCounterValue,
+  pendingRolls,
+  reviewSlotForUid,
+} from './lib/collaborationWrites';
+import {
+  archivePendingRollInTransaction,
+  completePendingRollInTransaction,
+  deleteRollInTransaction,
+} from './lib/pendingPointer';
 import {
   coupleDoc,
   dateDoc,
@@ -65,7 +77,9 @@ const REVIEW_SLOTS: Array<'a' | 'b'> = ['a', 'b'];
 interface DateNightContextValue {
   user: User | null;
   authLoading: boolean;
+  coupleLoaded: boolean;
   isAdmin: boolean;
+  isParticipant: boolean;
   couple: DateNightCoupleDoc | null;
   participantRows: Array<{ uid: string; displayName: string }>;
   reviewSlotNames: Record<'a' | 'b', string>;
@@ -74,13 +88,15 @@ interface DateNightContextValue {
   modifiers: DateNightPoolItem[];
   rolls: DateNightRoll[];
   pendingRoll: DateNightRoll | null;
+  pendingRollCount: number;
+  ownReviewSlot: 'a' | 'b' | null;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string, displayName: string) => Promise<void>;
   signOut: () => Promise<void>;
   saveItem: (kind: 'date' | 'modifier', payload: Partial<DateNightPoolItem>, id?: string) => Promise<void>;
   deleteItem: (kind: 'date' | 'modifier', id: string) => Promise<void>;
-  acceptCandidate: (candidate: RollCandidate, vetoCount: number) => Promise<void>;
-  recordVeto: (candidate: RollCandidate) => Promise<void>;
+  acceptCandidate: (candidate: RollCandidate, vetoCount: number, operationId?: string) => Promise<void>;
+  recordVeto: (candidate: RollCandidate, operationId?: string) => Promise<void>;
   archivePendingRollWithoutReview: (rollId: string) => Promise<void>;
   deleteRoll: (rollId: string) => Promise<void>;
   upsertReview: (rollId: string, slot: 'a' | 'b', review: Omit<DateNightReview, 'submittedAt'>) => Promise<void>;
@@ -101,26 +117,12 @@ const requireParticipantAccess = (user: User | null, couple: DateNightCoupleDoc 
   }
 };
 
-const incrementCounters = async (
-  kind: 'date' | 'modifier',
-  id: string,
-  patch: { pick?: boolean; accept?: boolean; veto?: boolean; lastAcceptedAt?: string },
-) => {
-  const payload: Record<string, unknown> = {
-    updatedAt: serverTimestamp(),
-  };
-
-  if (patch.pick) payload.timesPicked = increment(1);
-  if (patch.accept) payload.timesAccepted = increment(1);
-  if (patch.veto) payload.timesVetoed = increment(1);
-  if (patch.lastAcceptedAt) payload.lastAcceptedAt = patch.lastAcceptedAt;
-
-  await updateDoc(kind === 'date' ? dateDoc(id) : modifierDoc(id), payload);
-};
+const newOperationId = () => crypto.randomUUID();
 
 export function DateNightProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [coupleLoaded, setCoupleLoaded] = useState(false);
   const [couple, setCouple] = useState<DateNightCoupleDoc | null>(null);
   const [settings, setSettings] = useState<DateNightSettings>(DEFAULT_SETTINGS);
   const [dates, setDates] = useState<DateNightPoolItem[]>([]);
@@ -141,14 +143,20 @@ export function DateNightProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!user) {
       setCouple(null);
+      setCoupleLoaded(false);
       setDates([]);
       setModifiers([]);
       setRolls([]);
       return;
     }
 
+    setCoupleLoaded(false);
     const unsubCouple = onSnapshot(coupleDoc(), (snap) => {
-      if (snap.exists()) setCouple(snap.data() as DateNightCoupleDoc);
+      setCouple(snap.exists() ? (snap.data() as DateNightCoupleDoc) : null);
+      setCoupleLoaded(true);
+    }, () => {
+      setCouple(null);
+      setCoupleLoaded(true);
     });
 
     const unsubSettings = onSnapshot(settingsDoc(), (snap) => {
@@ -216,60 +224,153 @@ export function DateNightProvider({ children }: { children: ReactNode }) {
     await deleteDoc(kind === 'date' ? dateDoc(id) : modifierDoc(id));
   }, []);
 
-  const recordVeto = useCallback(async (candidate: RollCandidate) => {
-    await incrementCounters('date', candidate.date.id, { veto: true });
+  const recordVeto = useCallback(async (candidate: RollCandidate, operationId = newOperationId()) => {
+    requireParticipantAccess(user, couple);
+    const decisionRef = rollDoc(operationId);
+    await runTransaction(db, async (tx) => {
+      const existing = await tx.get(decisionRef);
+      if (existing.exists()) return;
 
-    for (const modifier of candidate.modifiers) {
-      await incrementCounters('modifier', modifier.id, { veto: true });
-    }
-  }, []);
+      const dateRef = dateDoc(candidate.date.id);
+      const dateSnap = await tx.get(dateRef);
+      if (!dateSnap.exists()) throw new Error('That date idea is no longer in the pool.');
+      const modifierSnaps = [];
+      for (const modifier of candidate.modifiers) {
+        const snap = await tx.get(modifierDoc(modifier.id));
+        if (!snap.exists()) throw new Error('A selected modifier is no longer in the pool.');
+        modifierSnaps.push({ modifier, snap });
+      }
 
-  const acceptCandidate = useCallback(async (candidate: RollCandidate, vetoCount: number) => {
-    const nowIso = new Date().toISOString();
-
-    await incrementCounters('date', candidate.date.id, {
-      pick: true,
-      accept: true,
-      lastAcceptedAt: nowIso,
-    });
-
-    for (const modifier of candidate.modifiers) {
-      await incrementCounters('modifier', modifier.id, {
-        pick: true,
-        accept: true,
-        lastAcceptedAt: nowIso,
+      tx.update(dateRef, {
+        timesVetoed: nextCounterValue(dateSnap.data()?.timesVetoed),
+        updatedAt: serverTimestamp(),
       });
-    }
-
-    await addDoc(rollsCol(), {
-      ...sanitizeRollForWrite({
-        status: 'pending-review',
-        date: { id: candidate.date.id, name: candidate.date.name, rarity: candidate.date.rarity },
-        modifiers: candidate.modifiers.map((mod) => ({ id: mod.id, name: mod.name, rarity: mod.rarity })),
-        photos: [],
-        reviews: {},
-        vetoCount,
-      } as Omit<DateNightRoll, 'id' | 'createdAt' | 'updatedAt'>),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+      for (const { modifier, snap } of modifierSnaps) {
+        tx.update(modifierDoc(modifier.id), {
+          timesVetoed: nextCounterValue(snap.data()?.timesVetoed),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      tx.set(decisionRef, {
+        ...sanitizeRollForWrite({
+          status: 'vetoed',
+          date: { id: candidate.date.id, name: candidate.date.name, rarity: candidate.date.rarity },
+          modifiers: candidate.modifiers.map((mod) => ({ id: mod.id, name: mod.name, rarity: mod.rarity })),
+          photos: [],
+          reviews: {},
+          vetoCount: 1,
+          operationId,
+        } as Omit<DateNightRoll, 'id' | 'createdAt' | 'updatedAt'>),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
     });
-  }, []);
+  }, [couple, user]);
+
+  const acceptCandidate = useCallback(async (candidate: RollCandidate, vetoCount: number, operationId = newOperationId()) => {
+    requireParticipantAccess(user, couple);
+    const nowIso = new Date().toISOString();
+    const decisionRef = rollDoc(operationId);
+
+    await runTransaction(db, async (tx) => {
+      const existing = await tx.get(decisionRef);
+      if (existing.exists()) return;
+
+      const settingsSnap = await tx.get(settingsDoc());
+      const pendingId = (settingsSnap.data() as DateNightSettings | undefined)?.pendingRollId;
+      if (pendingId) {
+        const pendingSnap = await tx.get(rollDoc(pendingId));
+        if (pendingSnap.exists() && pendingSnap.data()?.status === 'pending-review') {
+          throw new Error('A pending date already exists. Finish or archive it before accepting another.');
+        }
+      } else if (pendingRolls(rolls).length > 0) {
+        throw new Error('A pending date already exists. Finish or archive it before accepting another.');
+      }
+
+      const dateRef = dateDoc(candidate.date.id);
+      const dateSnap = await tx.get(dateRef);
+      if (!dateSnap.exists()) throw new Error('That date idea is no longer in the pool.');
+      const modifierSnaps = [];
+      for (const modifier of candidate.modifiers) {
+        const snap = await tx.get(modifierDoc(modifier.id));
+        if (!snap.exists()) throw new Error('A selected modifier is no longer in the pool.');
+        modifierSnaps.push({ modifier, snap });
+      }
+
+      tx.update(dateRef, {
+        timesPicked: nextCounterValue(dateSnap.data()?.timesPicked),
+        timesAccepted: nextCounterValue(dateSnap.data()?.timesAccepted),
+        lastAcceptedAt: nowIso,
+        updatedAt: serverTimestamp(),
+      });
+      for (const { modifier, snap } of modifierSnaps) {
+        tx.update(modifierDoc(modifier.id), {
+          timesPicked: nextCounterValue(snap.data()?.timesPicked),
+          timesAccepted: nextCounterValue(snap.data()?.timesAccepted),
+          lastAcceptedAt: nowIso,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      tx.set(decisionRef, {
+        ...sanitizeRollForWrite({
+          status: 'pending-review',
+          date: { id: candidate.date.id, name: candidate.date.name, rarity: candidate.date.rarity },
+          modifiers: candidate.modifiers.map((mod) => ({ id: mod.id, name: mod.name, rarity: mod.rarity })),
+          photos: [],
+          reviews: {},
+          vetoCount,
+          operationId,
+        } as Omit<DateNightRoll, 'id' | 'createdAt' | 'updatedAt'>),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      tx.set(settingsDoc(), { pendingRollId: operationId, updatedAt: serverTimestamp() }, { merge: true });
+    });
+  }, [couple, rolls, user]);
 
   const archivePendingRollWithoutReview = useCallback(async (rollId: string) => {
     requireParticipantAccess(user, couple);
-    await updateDoc(rollDoc(rollId), { status: 'archived-no-review', updatedAt: serverTimestamp() });
+    await runTransaction(db, (tx) => archivePendingRollInTransaction(
+      tx,
+      rollDoc(rollId),
+      settingsDoc(),
+      rollId,
+      serverTimestamp(),
+    ));
   }, [couple, user]);
 
   const deleteRoll = useCallback(async (rollId: string) => {
     requireParticipantAccess(user, couple);
-    await deleteDoc(rollDoc(rollId));
+    await runTransaction(db, (tx) => deleteRollInTransaction(
+      tx,
+      rollDoc(rollId),
+      settingsDoc(),
+      rollId,
+      serverTimestamp(),
+    ));
   }, [couple, user]);
 
   const upsertReview = useCallback(async (rollId: string, slot: 'a' | 'b', review: Omit<DateNightReview, 'submittedAt'>) => {
     requireParticipantAccess(user, couple);
-    await updateDoc(rollDoc(rollId), {
-      [`reviews.${slot}`]: { ...review, submittedAt: new Date().toISOString() },
-      updatedAt: serverTimestamp(),
+    if (!user) throw new Error('Sign in to save a review.');
+    await runTransaction(db, async (tx) => {
+      const coupleSnap = await tx.get(coupleDoc());
+      const liveCouple = coupleSnap.exists() ? (coupleSnap.data() as DateNightCoupleDoc) : couple;
+      const ownSlot = reviewSlotForUid(liveCouple?.participantUids, user.uid);
+      if (!ownSlot) throw new Error('Only a Date Night participant can save their own review.');
+      if (slot !== ownSlot) throw new Error('You can only save your own review.');
+      const rollSnap = await tx.get(rollDoc(rollId));
+      if (!rollSnap.exists()) throw new Error('That date no longer exists.');
+      const submitted = {
+        ...review,
+        authorUid: user.uid,
+        submittedAt: new Date().toISOString(),
+      };
+      tx.update(rollDoc(rollId), {
+        [`reviews.${ownSlot}`]: submitted,
+        [`reviewsByUid.${user.uid}`]: submitted,
+        updatedAt: serverTimestamp(),
+      });
     });
   }, [couple, user]);
 
@@ -289,26 +390,44 @@ export function DateNightProvider({ children }: { children: ReactNode }) {
 
   const markCompleted = useCallback(async (rollId: string) => {
     requireParticipantAccess(user, couple);
-    await updateDoc(rollDoc(rollId), { status: 'completed', updatedAt: serverTimestamp() });
+    await runTransaction(db, (tx) => completePendingRollInTransaction(
+      tx,
+      { roll: rollDoc(rollId), settings: settingsDoc(), couple: coupleDoc() },
+      rollId,
+      couple,
+      serverTimestamp(),
+    ));
   }, [couple, user]);
 
   const saveParticipant = useCallback(async (uid: string, displayName: string) => {
-    const current = couple ?? { participantUids: [], displayNames: {} };
-    const mergedUids = current.participantUids.includes(uid)
-      ? current.participantUids
-      : [...current.participantUids, uid];
+    if (!isAdmin(user)) throw new Error('Only an admin can update Date Night participants.');
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(coupleDoc());
+      const current = snap.exists() ? (snap.data() as DateNightCoupleDoc) : null;
+      const merged = mergeParticipant(current, uid, displayName);
+      tx.set(coupleDoc(), {
+        participantUids: merged.participantUids,
+        displayNames: merged.displayNames,
+        updatedAt: serverTimestamp(),
+      }, { merge: true });
+    });
+  }, [user]);
 
-    await setDoc(coupleDoc(), {
-      participantUids: mergedUids,
-      displayNames: {
-        ...current.displayNames,
-        [uid]: displayName,
-      },
-      updatedAt: serverTimestamp(),
-    }, { merge: true });
-  }, [couple]);
-
-  const pendingRoll = useMemo(() => rolls.find((roll) => roll.status === 'pending-review') ?? null, [rolls]);
+  const pendingRoll = useMemo(() => {
+    const pending = pendingRolls(rolls);
+    if (settings.pendingRollId) {
+      return pending.find((roll) => roll.id === settings.pendingRollId) ?? pending[0] ?? null;
+    }
+    return pending[0] ?? null;
+  }, [rolls, settings.pendingRollId]);
+  const pendingRollCount = useMemo(() => pendingRolls(rolls).length, [rolls]);
+  const ownReviewSlot = useMemo(
+    () => reviewSlotForUid(couple?.participantUids, user?.uid),
+    [couple?.participantUids, user?.uid],
+  );
+  const isParticipant = Boolean(
+    user && (isAdmin(user) || (couple?.participantUids ?? []).includes(user.uid)),
+  );
 
   const participantRows = useMemo(() => {
     const uids = couple?.participantUids ?? [];
@@ -325,7 +444,9 @@ export function DateNightProvider({ children }: { children: ReactNode }) {
   const value = useMemo<DateNightContextValue>(() => ({
     user,
     authLoading,
+    coupleLoaded,
     isAdmin: isAdmin(user),
+    isParticipant,
     couple,
     participantRows,
     reviewSlotNames,
@@ -334,6 +455,8 @@ export function DateNightProvider({ children }: { children: ReactNode }) {
     modifiers,
     rolls,
     pendingRoll,
+    pendingRollCount,
+    ownReviewSlot,
     signIn,
     signUp,
     signOut: signOutHandler,
@@ -350,6 +473,8 @@ export function DateNightProvider({ children }: { children: ReactNode }) {
   }), [
     user,
     authLoading,
+    coupleLoaded,
+    isParticipant,
     couple,
     participantRows,
     reviewSlotNames,
@@ -358,6 +483,8 @@ export function DateNightProvider({ children }: { children: ReactNode }) {
     modifiers,
     rolls,
     pendingRoll,
+    pendingRollCount,
+    ownReviewSlot,
     signIn,
     signUp,
     signOutHandler,
@@ -383,7 +510,7 @@ export const useDateNight = () => {
 };
 
 export function DateNightAuthGate({ children }: { children: ReactNode }) {
-  const { user, authLoading, signIn, signUp } = useDateNight();
+  const { user, authLoading, coupleLoaded, isParticipant, signIn, signUp, signOut } = useDateNight();
   const [isLogin, setIsLogin] = useState(true);
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
@@ -406,6 +533,22 @@ export function DateNightAuthGate({ children }: { children: ReactNode }) {
   };
 
   if (authLoading) return <div className="container-tight py-20 text-center text-text-2">Checking authentication…</div>;
+
+  if (user && !coupleLoaded) {
+    return <div className="container-tight py-20 text-center text-text-2">Checking Date Night membership…</div>;
+  }
+
+  if (user && !isParticipant) {
+    return (
+      <div className="container-tight py-20 text-center space-y-3">
+        <h1 className="text-2xl font-semibold">Date Night is limited to invited participants</h1>
+        <p className="text-text-2">Ask an admin to add your account before using this tool.</p>
+        <Button variant="ghost" onClick={() => signOut()} className="inline-flex items-center gap-2">
+          <LogOut size={16} /> Sign out
+        </Button>
+      </div>
+    );
+  }
 
   if (!user) {
     return (

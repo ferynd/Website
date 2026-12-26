@@ -30,6 +30,7 @@ export interface DateNightSettings {
   stackingHigher: Record<string, number>;
   decayRatePerWeek: number;
   decayCap: number;
+  pendingRollId?: string | null;
 }
 
 export interface DateNightReview {
@@ -38,6 +39,7 @@ export interface DateNightReview {
   disliked?: string;
   notes?: string;
   submittedAt: string;
+  authorUid?: string;
 }
 
 export interface DateNightPhoto {
@@ -48,12 +50,14 @@ export interface DateNightPhoto {
 
 export interface DateNightRoll {
   id: string;
-  status: 'pending-review' | 'completed' | 'archived-no-review';
+  status: 'pending-review' | 'completed' | 'archived-no-review' | 'vetoed';
   date: { id: string; name: string; rarity: DateNightRarity };
   modifiers: Array<{ id: string; name: string; rarity: DateNightRarity }>;
   reviews: Partial<Record<'a' | 'b', DateNightReview>>;
+  reviewsByUid?: Record<string, DateNightReview>;
   photos: DateNightPhoto[];
   vetoCount: number;
+  operationId?: string;
   createdAt?: string | Timestamp;
   updatedAt?: string | Timestamp;
 }

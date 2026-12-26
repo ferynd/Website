@@ -23,12 +23,10 @@ import {
   type User,
 } from 'firebase/auth';
 import {
-  arrayRemove,
-  arrayUnion,
-  deleteDoc,
   deleteField,
   getDocs,
   query,
+  runTransaction,
   serverTimestamp,
   updateDoc,
   where,
@@ -65,6 +63,12 @@ import {
 } from './lib/db';
 import { auth, db, isAdmin as isAdminUser, storage } from './lib/firebase';
 import { compressFile, type PreparedImage } from './lib/image';
+import {
+  addPlannerParticipant,
+  PartialPlannerWriteError,
+  removePlannerParticipant,
+  renamePlannerParticipant,
+} from './lib/participants';
 import type {
   DaySchedule,
   Idea,
@@ -444,6 +448,19 @@ export const PlanProvider = ({
     [ensurePlannerId, requireActor],
   );
 
+  const appendAuditAfterCommit = useCallback(
+    async (action: string, entry: { type: string; details?: Record<string, unknown> }) => {
+      try {
+        await appendAudit(entry);
+      } catch (error) {
+        const partial = new PartialPlannerWriteError(action, error);
+        toastError(partial.message);
+        throw partial;
+      }
+    },
+    [appendAudit],
+  );
+
   const addParticipant = useCallback(
     async (name: string, _authorUid?: string, userId?: string) => {
       const actor = assertOwnerOrAdmin();
@@ -459,19 +476,24 @@ export const PlanProvider = ({
         displayName: trimmed,
         role: userId ? 'editor' : 'viewer',
       };
-      const participants = [...(planner.participants ?? []), participant];
-      await updateDoc(plannerDoc(activePlannerId), {
-        participants,
-        participantUids: arrayUnion(participant.uid),
-        updatedAt: serverTimestamp(),
-        lastModifiedBy: actor.uid,
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(plannerDoc(activePlannerId));
+        if (!snap.exists()) throw new Error('Planner not found');
+        const data = snap.data() as { participants?: PlannerParticipant[]; participantUids?: string[] };
+        const next = addPlannerParticipant(data.participants, data.participantUids, participant);
+        tx.update(plannerDoc(activePlannerId), {
+          participants: next.participants,
+          participantUids: next.participantUids,
+          updatedAt: serverTimestamp(),
+          lastModifiedBy: actor.uid,
+        });
       });
-      await appendAudit({
+      await appendAuditAfterCommit('Participant', {
         type: 'planner.participant.add',
         details: { uid: participant.uid, name: participant.displayName },
       });
     },
-    [activePlannerId, appendAudit, planner, assertOwnerOrAdmin],
+    [activePlannerId, appendAuditAfterCommit, planner, assertOwnerOrAdmin],
   );
 
   const updateParticipant = useCallback(
@@ -484,19 +506,21 @@ export const PlanProvider = ({
       if (!trimmed) {
         throw new Error('Participant name is required');
       }
-      const participants = planner.participants.map((participant) =>
-        participant.uid === uid ? { ...participant, displayName: trimmed } : participant,
-      );
-      await updateDoc(plannerDoc(activePlannerId), {
-        participants,
-        updatedAt: serverTimestamp(),
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(plannerDoc(activePlannerId));
+        if (!snap.exists()) throw new Error('Planner not found');
+        const data = snap.data() as { participants?: PlannerParticipant[] };
+        tx.update(plannerDoc(activePlannerId), {
+          participants: renamePlannerParticipant(data.participants, uid, trimmed),
+          updatedAt: serverTimestamp(),
+        });
       });
-      await appendAudit({
+      await appendAuditAfterCommit('Participant', {
         type: 'planner.participant.update',
         details: { uid, name: trimmed },
       });
     },
-    [activePlannerId, appendAudit, assertOwnerOrAdmin, planner?.participants],
+    [activePlannerId, appendAuditAfterCommit, assertOwnerOrAdmin, planner?.participants],
   );
 
   const deleteParticipant = useCallback(
@@ -505,18 +529,27 @@ export const PlanProvider = ({
       if (!activePlannerId || !planner) {
         throw new Error('No planner selected');
       }
-      const participants = (planner.participants ?? []).filter((p) => p.uid !== uid);
-      await updateDoc(plannerDoc(activePlannerId), {
-        participants,
-        participantUids: arrayRemove(uid),
-        updatedAt: serverTimestamp(),
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(plannerDoc(activePlannerId));
+        if (!snap.exists()) throw new Error('Planner not found');
+        const data = snap.data() as {
+          participants?: PlannerParticipant[];
+          participantUids?: string[];
+          ownerUid?: string;
+        };
+        const next = removePlannerParticipant(data.participants, data.participantUids, uid, data.ownerUid);
+        tx.update(plannerDoc(activePlannerId), {
+          participants: next.participants,
+          participantUids: next.participantUids,
+          updatedAt: serverTimestamp(),
+        });
       });
-      await appendAudit({
+      await appendAuditAfterCommit('Participant', {
         type: 'planner.participant.remove',
         details: { uid },
       });
     },
-    [activePlannerId, appendAudit, assertOwnerOrAdmin, planner],
+    [activePlannerId, appendAuditAfterCommit, assertOwnerOrAdmin, planner],
   );
 
   const createPlannerEvent = useCallback(
@@ -527,13 +560,13 @@ export const PlanProvider = ({
         uid: actor.uid,
         email: actor.email ?? undefined,
       });
-      await appendAudit({
+      await appendAuditAfterCommit('Event', {
         type: `planner.event.${event.type}.create`,
         details: { eventId, dayId: event.dayId },
       });
       return eventId;
     },
-    [appendAudit, ensurePlannerId, requireActor],
+    [appendAuditAfterCommit, ensurePlannerId, requireActor],
   );
 
   const addActivity = useCallback(
@@ -560,20 +593,19 @@ export const PlanProvider = ({
         ...(detachFromSeries ? { groupId: deleteField() } : {}),
       };
 
+      const batch = writeBatch(db);
       if (applyToSeries) {
         const seriesQuery = query(plannerEventsCol(plannerId), where('groupId', '==', targetGroupId));
         const snapshot = await getDocs(seriesQuery);
-        const batch = writeBatch(db);
         snapshot.docs.forEach((docSnap) => {
           batch.update(docSnap.ref, updatePayload);
         });
-        await batch.commit();
       } else {
-        await updateDoc(plannerEventDoc(plannerId, eventId), updatePayload);
+        batch.update(plannerEventDoc(plannerId, eventId), updatePayload);
       }
-
-      await updateDoc(plannerDoc(plannerId), { updatedAt: serverTimestamp() });
-      await appendAudit({
+      batch.update(plannerDoc(plannerId), { updatedAt: serverTimestamp() });
+      await batch.commit();
+      await appendAuditAfterCommit('Event', {
         type: applyToSeries ? 'planner.event.series.update' : 'planner.event.update',
         details: {
           eventId,
@@ -584,7 +616,7 @@ export const PlanProvider = ({
         },
       });
     },
-    [appendAudit, ensurePlannerId, requireActor],
+    [appendAuditAfterCommit, ensurePlannerId, requireActor],
   );
 
   const updateActivity = useCallback(
@@ -599,23 +631,22 @@ export const PlanProvider = ({
       const targetGroupId = options?.groupId;
       const applyToSeries = Boolean(options?.applyToSeries && targetGroupId);
 
+      const batch = writeBatch(db);
       if (applyToSeries) {
         const seriesQuery = query(plannerEventsCol(plannerId), where('groupId', '==', targetGroupId));
         const snapshot = await getDocs(seriesQuery);
-        const batch = writeBatch(db);
         snapshot.docs.forEach((docSnap) => batch.delete(docSnap.ref));
-        await batch.commit();
       } else {
-        await deleteDoc(plannerEventDoc(plannerId, eventId));
+        batch.delete(plannerEventDoc(plannerId, eventId));
       }
-
-      await updateDoc(plannerDoc(plannerId), { updatedAt: serverTimestamp() });
-      await appendAudit({
+      batch.update(plannerDoc(plannerId), { updatedAt: serverTimestamp() });
+      await batch.commit();
+      await appendAuditAfterCommit('Event', {
         type: applyToSeries ? 'planner.event.series.delete' : 'planner.event.remove',
         details: { eventId, groupId: targetGroupId, applyToSeries },
       });
     },
-    [appendAudit, ensurePlannerId, requireActor],
+    [appendAuditAfterCommit, ensurePlannerId, requireActor],
   );
 
   const deleteActivity = useCallback(
@@ -641,13 +672,13 @@ export const PlanProvider = ({
         uid: actor.uid,
         email: actor.email ?? undefined,
       });
-      await appendAudit({
+      await appendAuditAfterCommit('Idea', {
         type: 'planner.idea.create',
         details: { ideaId, title: idea.title },
       });
       return ideaId;
     },
-    [appendAudit, ensurePlannerId, requireActor],
+    [appendAuditAfterCommit, ensurePlannerId, requireActor],
   );
 
   const updateActivityIdea = useCallback(
@@ -655,12 +686,12 @@ export const PlanProvider = ({
       requireActor();
       const plannerRef = ensurePlannerId();
       await updateIdea(plannerRef, id, patch);
-      await appendAudit({
+      await appendAuditAfterCommit('Idea', {
         type: 'planner.idea.update',
         details: { ideaId: id, fields: Object.keys(patch ?? {}) },
       });
     },
-    [appendAudit, ensurePlannerId, requireActor],
+    [appendAuditAfterCommit, ensurePlannerId, requireActor],
   );
 
   const deleteActivityIdea = useCallback(
@@ -668,12 +699,12 @@ export const PlanProvider = ({
       requireActor();
       const plannerRef = ensurePlannerId();
       await deleteIdea(plannerRef, id);
-      await appendAudit({
+      await appendAuditAfterCommit('Idea', {
         type: 'planner.idea.remove',
         details: { ideaId: id },
       });
     },
-    [appendAudit, ensurePlannerId, requireActor],
+    [appendAuditAfterCommit, ensurePlannerId, requireActor],
   );
 
   const getAdminTripsList = useCallback(async () => {

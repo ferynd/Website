@@ -3,8 +3,10 @@ import {
   expectRecipeLibraryContains,
   expectRecipeLibraryOmits,
   expectRecipeListReady,
+  expectTripListReady,
   signInWithForm,
 } from '../helpers/auth';
+import { PERSONAS } from '../helpers/personas';
 import { recipeJson } from '../helpers/recipe';
 
 async function importAndSave(page: Page, name: string): Promise<void> {
@@ -95,4 +97,254 @@ test.describe('two-context concurrency', () => {
     await owner.close();
     await outsider.close();
   });
+
+  test('concurrent Trip Cost expenses from two contexts both persist', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const setup = await browser.newContext();
+    const setupPage = await setup.newPage();
+    const tripName = `Concurrent Trip ${Date.now()}`;
+    await setupPage.goto('/tools/trip-cost');
+    await signInWithForm(setupPage, 'admin');
+    await expectTripListReady(setupPage);
+    await setupPage.getByLabel('Trip name').fill(tripName);
+    await setupPage.getByRole('button', { name: 'Create Trip' }).click();
+    await expect(setupPage.getByRole('heading', { name: tripName, level: 2 })).toBeVisible();
+    await openTripCard(setupPage, tripName);
+    await setupPage.getByRole('tab', { name: 'Participants & Settings' }).click();
+    await setupPage.getByLabel('Traveler name').fill('Alex');
+    await setupPage.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(setupPage.getByRole('button', { name: 'Remove Alex' })).toBeVisible();
+    await setup.close();
+
+    const first = await browser.newContext();
+    const second = await browser.newContext();
+    const pageA = await first.newPage();
+    const pageB = await second.newPage();
+    await Promise.all([
+      openAdminTrip(pageA, tripName),
+      openAdminTrip(pageB, tripName),
+    ]);
+    await Promise.all([
+      addTripExpense(pageA, 'Dinner A', '24.00'),
+      addTripExpense(pageB, 'Dinner B', '18.00'),
+    ]);
+    await openAdminTrip(pageA, tripName);
+    await expect(pageA.getByRole('row', { name: /Dinner A/ })).toBeVisible();
+    await expect(pageA.getByRole('row', { name: /Dinner B/ })).toBeVisible();
+    await first.close();
+    await second.close();
+  });
+
+  test('concurrent Date Night accepts keep a single pending roll', async ({ browser }, testInfo) => {
+    test.setTimeout(120_000);
+    const project = testInfo.project.name;
+    const ownerUid = await personaUid('owner');
+    const memberUid = await personaUid('member');
+    const setup = await browser.newContext();
+    const setupPage = await setup.newPage();
+    await prepareDateNight(setupPage, `Concurrent Date ${project} ${Date.now()}`, ownerUid, memberUid);
+    await setup.close();
+
+    const first = await browser.newContext();
+    const second = await browser.newContext();
+    const pageA = await first.newPage();
+    const pageB = await second.newPage();
+    await Promise.all([
+      spinToAccept(pageA, 'owner'),
+      spinToAccept(pageB, 'member'),
+    ]);
+    await expect(pageA.getByRole('button', { name: 'Accept' })).toBeVisible();
+    await expect(pageB.getByRole('button', { name: 'Accept' })).toBeVisible();
+    const attempts = { owner: false, member: false };
+    const [resultA, resultB] = await Promise.all([
+      clickAccept(pageA).then((result) => {
+        attempts.owner = true;
+        return result;
+      }),
+      clickAccept(pageB).then((result) => {
+        attempts.member = true;
+        return result;
+      }),
+    ]);
+    expect(attempts).toEqual({ owner: true, member: true });
+    expect([resultA, resultB].sort()).toEqual(['accepted', 'rejected']);
+    await pageA.reload();
+    await signInWithForm(pageA, 'owner');
+    await expect(pageA.getByRole('heading', { name: 'Pinned Pending Card' })).toBeVisible();
+    await expect(pageA.getByText('No pending roll right now.')).toHaveCount(0);
+    await pageA.getByLabel('Status').selectOption('pending-review');
+    await expect(pageA.locator('span.badge', { hasText: 'pending-review' })).toHaveCount(1);
+    await archivePendingIfPresent(pageA);
+    await expect(pageA.getByText('No pending roll right now.')).toBeVisible();
+    await first.close();
+    await second.close();
+  });
+
+  test('a Date Night participant cannot save the other person\'s review', async ({ browser }, testInfo) => {
+    test.setTimeout(120_000);
+    const ownerUid = await personaUid('owner');
+    const memberUid = await personaUid('member');
+    const setup = await browser.newContext();
+    const setupPage = await setup.newPage();
+    await prepareDateNight(setupPage, `Review Date ${testInfo.project.name} ${Date.now()}`, ownerUid, memberUid);
+    await setup.close();
+
+    const owner = await browser.newContext();
+    const ownerPage = await owner.newPage();
+    await spinToAccept(ownerPage, 'owner');
+    expect(await clickAccept(ownerPage)).toBe('accepted');
+    await expect(ownerPage.getByRole('button', { name: 'Save review' })).toHaveCount(1);
+    await expect(ownerPage.getByText('Waiting for this participant to save their own review.')).toBeVisible();
+    await archivePendingIfPresent(ownerPage);
+    await owner.close();
+  });
+
+  test('archiving, deleting, and completing a pending Date Night date clears the pointer', async ({ browser }, testInfo) => {
+    test.setTimeout(180_000);
+    const ownerUid = await personaUid('owner');
+    const memberUid = await personaUid('member');
+    const setup = await browser.newContext();
+    const setupPage = await setup.newPage();
+    await prepareDateNight(setupPage, `Pointer Date ${testInfo.project.name} ${Date.now()}`, ownerUid, memberUid);
+    await setup.close();
+
+    const owner = await browser.newContext();
+    const member = await browser.newContext();
+    const ownerPage = await owner.newPage();
+    const memberPage = await member.newPage();
+
+    await spinToAccept(ownerPage, 'owner');
+    expect(await clickAccept(ownerPage)).toBe('accepted');
+    await expect(ownerPage.getByText('No pending roll right now.')).toHaveCount(0);
+    await archivePendingIfPresent(ownerPage);
+    await expect(ownerPage.getByText('No pending roll right now.')).toBeVisible();
+
+    await spinToAccept(ownerPage, 'owner');
+    expect(await clickAccept(ownerPage)).toBe('accepted');
+    const pendingName = await ownerPage.locator('section').filter({
+      has: ownerPage.getByRole('heading', { name: 'Pinned Pending Card' }),
+    }).locator('p.text-lg').first().innerText();
+    await ownerPage.getByLabel('Search').fill(pendingName);
+    await ownerPage.getByLabel('Status').selectOption('pending-review');
+    await ownerPage.getByRole('button', { name: 'Delete Record' }).first().click();
+    await expect(ownerPage.getByText('No pending roll right now.')).toBeVisible();
+
+    await spinToAccept(ownerPage, 'owner');
+    expect(await clickAccept(ownerPage)).toBe('accepted');
+    await ownerPage.getByRole('button', { name: 'Save review' }).click();
+    await expect(ownerPage.getByRole('button', { name: 'Save review' })).toBeVisible();
+
+    // The first Date Night sign-in seeds the admin as participant slot A, so the
+    // other required review comes from admin rather than the later member UID.
+    await memberPage.goto('/tools/date-night');
+    await signInWithForm(memberPage, 'admin');
+    await expect(memberPage.getByRole('heading', { name: 'Pinned Pending Card' })).toBeVisible();
+    await expect(memberPage.getByText('No pending roll right now.')).toHaveCount(0);
+    await expect(memberPage.getByText(/Saved score:/)).toBeVisible();
+    await memberPage.getByRole('button', { name: 'Save review' }).click();
+    const pendingEmpty = ownerPage.getByText('No pending roll right now.');
+    const complete = ownerPage.getByRole('button', { name: 'Mark as Completed (already has both reviews)' });
+    await expect(pendingEmpty.or(complete)).toBeVisible({ timeout: 20_000 });
+    if (await pendingEmpty.count() === 0) {
+      try {
+        await complete.click({ timeout: 10_000 });
+      } catch (error) {
+        if (await pendingEmpty.count() === 0) throw error;
+      }
+    }
+    await expect(pendingEmpty).toBeVisible();
+    await owner.close();
+    await member.close();
+  });
 });
+
+async function openTripCard(page: Page, tripName: string): Promise<void> {
+  const card = page.locator('div.rounded-lg').filter({
+    has: page.getByRole('heading', { name: tripName, level: 2 }),
+  });
+  await card.getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByRole('heading', { name: tripName, level: 1 })).toBeVisible();
+}
+
+async function openAdminTrip(page: Page, tripName: string): Promise<void> {
+  await page.goto('/tools/trip-cost');
+  await signInWithForm(page, 'admin');
+  await expectTripListReady(page);
+  await openTripCard(page, tripName);
+}
+
+async function addTripExpense(page: Page, description: string, amount: string): Promise<void> {
+  await page.getByRole('button', { name: 'Add expense' }).click();
+  await page.getByLabel('Description').fill(description);
+  await page.getByLabel('Amount ($)').fill(amount);
+  await page.getByLabel('Who paid').selectOption({ label: 'Alex' });
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(description)).toBeVisible();
+}
+
+async function personaUid(persona: 'owner' | 'member'): Promise<string> {
+  const user = PERSONAS[persona];
+  const response = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fake-api-key', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: user.email, password: user.password, returnSecureToken: true }),
+  });
+  const body = await response.json() as { localId?: string };
+  if (!body.localId) throw new Error(`Could not resolve uid for ${persona}`);
+  return body.localId;
+}
+
+async function prepareDateNight(
+  page: Page,
+  idea: string,
+  ownerUid: string,
+  memberUid: string,
+): Promise<void> {
+  await page.goto('/tools/date-night');
+  await signInWithForm(page, 'admin');
+  await expect(page.getByRole('heading', { name: 'Date Night Roulette' })).toBeVisible();
+  await page.getByLabel('Name', { exact: true }).fill(idea);
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('paragraph').filter({ hasText: idea })).toBeVisible();
+  await page.getByLabel('Participant UID').fill(ownerUid);
+  await page.getByLabel('Display Name').first().fill('Owner Example');
+  await page.getByRole('button', { name: 'Add or update participant' }).click();
+  await page.getByLabel('Participant UID').fill(memberUid);
+  await page.getByLabel('Display Name').first().fill('Member Example');
+  await page.getByRole('button', { name: 'Add or update participant' }).click();
+  await expect(page.getByText(ownerUid)).toBeVisible();
+  await expect(page.getByText(memberUid)).toBeVisible();
+  await archivePendingIfPresent(page);
+  await expect(page.getByText('No pending roll right now.')).toBeVisible();
+}
+
+async function archivePendingIfPresent(page: Page): Promise<void> {
+  await expect(page.getByRole('heading', { name: 'Pinned Pending Card' })).toBeVisible();
+  if (await page.getByText('No pending roll right now.').count()) return;
+  await page.getByRole('button', { name: 'Cancel Spin' }).click();
+  await expect(page.getByText('No pending roll right now.')).toBeVisible();
+}
+
+async function spinToAccept(page: Page, persona: 'owner' | 'member'): Promise<void> {
+  await page.goto('/tools/date-night');
+  await signInWithForm(page, persona);
+  await expect(page.getByRole('heading', { name: 'Date Night Roulette' })).toBeVisible();
+  await expect(page.getByText('No pending roll right now.')).toBeVisible();
+  await page.getByRole('button', { name: 'Spin Roulette' }).click();
+  await expect(page.getByRole('button', { name: 'Accept' })).toBeVisible({ timeout: 30_000 });
+}
+
+async function clickAccept(page: Page): Promise<'accepted' | 'rejected'> {
+  const accept = page.getByRole('button', { name: 'Accept' });
+  await expect(accept).toBeVisible();
+  await accept.click();
+  const pendingBlock = page.getByText('A pending date already exists');
+  await Promise.race([
+    accept.waitFor({ state: 'hidden', timeout: 15_000 }),
+    pendingBlock.waitFor({ state: 'visible', timeout: 15_000 }),
+  ]);
+  if (await pendingBlock.isVisible().catch(() => false)) return 'rejected';
+  await expect(accept).toHaveCount(0);
+  await expect(page.getByText('No pending roll right now.')).toHaveCount(0);
+  return 'accepted';
+}

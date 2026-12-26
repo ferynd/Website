@@ -57,13 +57,13 @@ Catalogue pages read `app/lib/productManifest.ts`. The generated inventory is `d
 - **Tools**:  
 - **Transcriber** — Private, admin-only tool that turns a long recording into raw + cleaned, speaker-labeled, timestamped `.txt` transcripts via a provider-selectable pipeline (OpenAI diarized/Whisper, or direct Gemini transcription) with speaker reference clips, deterministic cross-chunk speaker reconciliation + a quality-gated targeted repair stage, sparse text correction, error-recovery retry/fallback, and a separate argument-classification stage with range-based export.
   Path: `/tools/transcriber`
-- **Movie/TV Show Tracker** — Firebase-backed shared watchlist with ratings, notes, Gemini title classification, local model settings, and mood recommendations that can include rewatchable completed shows.
+- **Movie/TV Show Tracker** — Firebase-backed shared watchlist with ratings, notes, Gemini title classification, local model settings, and mood recommendations that can include rewatchable completed shows. Invites are deleted only after membership is confirmed; list member changes re-read the list in a transaction.
   Path: `/tools/shows`
 - **Conflict Tracker** — Private place to reflect after conflict and track ownership over time.
   Path: `/tools/conflict-tracker`
 - **Trip Planner** — Firebase-backed itinerary planner with Auth + Firestore, timeline UI, idea library, and shared settings/map panels.
   Path: `/tools/trip-planner`
-- **Date Night Roulette** — Firebase-backed picker for date ideas/modifiers with veto/accept flow, batch CSV uploads for pool items, and photo/review history.
+- **Date Night Roulette** — Firebase-backed picker for date ideas/modifiers with veto/accept flow, batch CSV uploads for pool items, and photo/review history. Accept/veto use a transaction and a stable operation ID; `settings/global.pendingRollId` keeps a single pending roll. Each participant can save only their own review slot.
   Path: `/tools/date-night`
 - **Trip Cost Calculator** — Split expenses and calculate balances for a group trip.
   Path: `/tools/trip-cost`
@@ -160,7 +160,7 @@ Each step is reversible until M5. Ownership remains with AR-08 (namespace contra
   - Settings drafts stay dirty through optimistic snapshots until the save succeeds and its matching snapshot arrives; a rejected save retains the typed inputs. Overwrite confirmation names the reviewed trip revision and expires on another revision. Default-split totals count current travelers only and preserve the legacy 0.1 percentage-point tolerance.
   - Existing expense payers and splits are preserved verbatim independently when untouched; changing the total revalidates both groups against the new total.
   - `utils/calc.ts` and its legacy balance/cap/settlement helpers are removed; its conservation/guard tests now target the cents ledger. The unused `groupExpensesByCategory`/`CategorySummary` are removed; category aggregation already lives in `buildLedger`.
-  - `utils/settlementView.ts` formats the balance breakdown, suggestion-to-dialog prefill, newest-first payment history, and non-blocking overpay warnings. D4 permission checks use the uniquely linked participant and run in the dialog, suggestions, and `TripContext.addPayment`; the mutation signature stays unchanged for AR-09.
+  - `utils/settlementView.ts` formats the balance breakdown, suggestion-to-dialog prefill, newest-first payment history, and non-blocking overpay warnings. D4 permission checks use the uniquely linked participant and run in the dialog, suggestions, and `TripContext.addPayment` against the server participant list inside the write transaction.
 - **Trip Planner:** `app/tools/trip-planner/page.tsx` composes the planner shell while `PlanContext.tsx` wires Firebase Auth + Firestore listeners. Supporting modules under `app/tools/trip-planner/lib/` initialize Firebase, expose typed DB helpers, and compress uploads for Storage. Timeline/ideas/settings/map components consume the context for realtime data and CRUD.
 
 ## Data Model (Firestore high-level)
@@ -171,7 +171,7 @@ trips/{tripId}          # participants[], participantIds[], expenses[], payments
                         # spendCaps?, overageSplit?, defaultSplit? (arrays on the doc)
 trips/{tripId}/audit/{logId}
 ```
-Participants, expenses, and payments are arrays on the trip document, not subcollections; every mutation rewrites the whole array (AR-09). Amounts are stored in dollars and converted to cents only in the ledger.
+Participants, expenses, and payments remain arrays on the trip document, not subcollections. Client mutations re-read the trip in a Firestore transaction and rewrite only the affected array from that server snapshot, with stable operation IDs so a retried add does not duplicate a row. Amounts are stored in dollars and converted to cents only in the ledger. `firestore.rules` still allow a modified client to replace those arrays wholesale; that rules boundary is unchanged until a later approved deploy.
 Authority is enforced by Firestore Security Rules (see SECURITY.md).
 
 ## Build & Tooling
