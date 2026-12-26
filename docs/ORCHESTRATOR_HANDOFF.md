@@ -54,7 +54,7 @@ Contracts: [overview](nutrition/README.md), [workflow](nutrition/workflow.md), [
 
 As of 2026-12-26. Verify heads before relying on this section.
 
-Main is `1a8c948` (PR #277, AR-09 transactional collaboration writes). AR-20 is archived. AR-01 stays `[p]` pending live `/api/ready` confirmation and the AR-02 same-release rules gate. AR-09 stays `[p]` because rules still cannot bind member-owned fields and this run cannot deploy rules. AR-12 is pushed on PR #278 and needs follow-up for five Codex P2s. Catalog remains 597.
+Main is `1a8c948` (PR #277, AR-09 transactional collaboration writes). AR-20 is archived. AR-01 stays `[p]` pending live `/api/ready` confirmation and the AR-02 same-release rules gate. AR-09 stays `[p]` because rules still cannot bind member-owned fields and this run cannot deploy rules. AR-12 is pushed on PR #278 after Codex P2 follow-up. Catalog remains 597.
 
 V5 is done: the #79 live beta validation passed every flow in the isolated project `jlb-calorietracker-beta`. #79 is archived. #82 source work merged as PR #261 (`27222c3`) and is archived; its rules deploy stays gated. Production was never contacted, and all shipped write flags stay false.
 
@@ -62,7 +62,7 @@ The curated catalog stands at 597 profiles on main. Wave 1 imported 4 of 25. Wav
 
 Next, in rough order:
 
-1. AR-12 Transcriber fidelity/memory/cancellation/recovery: PR #278 is open. Codex left five P2s on `b3e36e0`; fix those, wait for CI, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. AR-09 remains `[p]` after merge `1a8c948` until rules can enforce member-owned fields.
+1. AR-12 Transcriber fidelity/memory/cancellation/recovery: PR #278 is open. Codex P2s on `b3e36e0` are fixed on the same branch. Wait for CI, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. AR-09 remains `[p]` after merge `1a8c948` until rules can enforce member-owned fields.
 2. #60 Part B: parked and approval-gated. ANSWER Q-011 said proceed with changes, not ready for production writes.
 3. Catalog pools: 147 remaining held items, plus pomegranate arils and extra virgin olive oil, and 217 unresolved items after the unresolved-220 pass. Eleven of those 217 are unpublished FNDDS proposals. The 123 branded manifest items need a non-USDA research track.
 4. #61 Part B stays approval-gated. #68 still needs James's approvals for production steps. #71 stays deferred. #82 rules deploy stays gated.
@@ -285,6 +285,7 @@ Append a row at each milestone (PR opened, review sent, review clean, merged). D
 | 2026-12-26 | AR-12 PR opened | #278 | `7519da6` | Pushed preservation-safe silence/suppression defaults, neutral context, decoded-memory preflight, cancellation, and tab-local unload/recovery. Local checks: lint, docs/contract, unit 2357, CalorieTracker 1269, api 46, build, Playwright public 18 / auth 24. AR-09 stays `[p]` after merge `1a8c948`. | Wait for CI, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. |
 | 2026-12-26 | AR-12 backlog SHA recorded | #278 | `7b4dd74` | Recorded PR #278 and kept AR-09 `[p]` after merge `1a8c948`. | Wait for CI on the docs head, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. |
 | 2026-12-26 | AR-12 Codex P2 follow-up | #278 | this branch's head | Codex reviewed `b3e36e0` with CI green and left five P2s: in-app navigation discard, restore classification inputs, unstructured memory refusals, uncounted PCM copies, and a permanently aborted reclassify controller. Fixes and regression tests are in progress on the same branch. | Finish the five P2s, re-run checks, push, reply on the review threads. Stop before merge. Do not post `@codex review` from cursor[bot]. |
+| 2026-12-26 | AR-12 Codex P2s fixed | #278 | `332592f` | Fixed the five Codex P2s on PR #278: in-app navigation confirm, restore classification refresh, structured memory refusals, default-path PCM copy avoidance, and a fresh reclassify AbortController. Local checks: lint, docs/contract, unit 2367, CalorieTracker 1269, api 46, build, Playwright auth 26. | Wait for CI on the new head, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. |
 
 ## Logins and setup
 
