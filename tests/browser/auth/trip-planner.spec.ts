@@ -135,4 +135,45 @@ test.describe('Trip Planner timezone, recurrence, and local state', () => {
     await expect(page.getByText(`Only A ${stamp}`)).toBeVisible();
     await expect(page.getByRole('gridcell', { name: 'Itinerary for 2024-05-01' })).toBeVisible();
   });
+
+  test('clearing a time field does not crash the add-item modal', async ({ page }) => {
+    const stamp = Date.now();
+    await signInPlanner(page);
+    await createPlanner(page, {
+      name: `Clear time ${stamp}`,
+      startDate: '2024-05-20',
+      endDate: '2024-05-21',
+      timezone: 'America/New_York',
+    });
+    await page.getByRole('gridcell', { name: 'Itinerary for 2024-05-20' }).getByRole('button', { name: 'Block' }).first().click();
+    await expect(page.getByRole('heading', { name: 'Add itinerary item' })).toBeVisible();
+    await page.getByLabel('Start time').fill('');
+    await expect(page.getByRole('heading', { name: 'Add itinerary item' })).toBeVisible();
+    await page.getByLabel('End time').fill('');
+    await expect(page.getByLabel('Title')).toBeVisible();
+    await page.getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByRole('heading', { name: 'Add itinerary item' })).toHaveCount(0);
+  });
+
+  test('a remembered missing planner recovers to an accessible planner', async ({ page }) => {
+    const stamp = Date.now();
+    await signInPlanner(page);
+    await createPlanner(page, {
+      name: `Recover ${stamp}`,
+      startDate: '2024-05-20',
+      endDate: '2024-05-21',
+      timezone: 'America/Chicago',
+    });
+    await page.evaluate(() => {
+      const key = Object.keys(window.localStorage).find((entry) =>
+        entry.startsWith('trip-planner:selectedPlannerId:v1:'),
+      );
+      if (key) window.localStorage.setItem(key, 'missing-planner-id');
+    });
+    await page.reload();
+    await signInPlanner(page);
+    await expect(page.getByRole('heading', { name: 'Trip Planner' })).toBeVisible();
+    await expect(page.getByText('Loading planner…')).toHaveCount(0);
+    await expect(page.getByLabel('Switch planner')).toContainText(`Recover ${stamp}`);
+  });
 });

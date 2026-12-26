@@ -43,6 +43,9 @@ const clampToIncrement = (iso: string, incrementMinutes: number, timeZone: strin
   return addZonedMinutes(snapped, incrementMinutes, timeZone);
 };
 
+const addElapsedMinutes = (iso: string, minutes: number) =>
+  new Date(new Date(iso).getTime() + minutes * 60_000).toISOString();
+
 /**
  * Computes the best-effort start/end timestamps for scheduling an idea on a given day.
  *
@@ -93,18 +96,18 @@ export const computeIdeaSlot = ({
   }
 
   let startIso = cursorIso;
-  let endIso = addZonedMinutes(startIso, slotDuration, timeZone);
+  let endIso = addElapsedMinutes(startIso, slotDuration);
 
   if (new Date(cursorIso).getTime() >= new Date(limitIso).getTime() && sortedEvents.length > 0) {
     startIso = latestExistingEndSnapped;
-    endIso = addZonedMinutes(startIso, slotDuration, timeZone);
+    endIso = addElapsedMinutes(startIso, slotDuration);
   } else if (new Date(endIso).getTime() > new Date(limitIso).getTime()) {
     endIso = clampToIncrement(limitIso, incrementMinutes, timeZone, false);
-    startIso = addZonedMinutes(endIso, -slotDuration, timeZone);
+    startIso = addElapsedMinutes(endIso, -slotDuration);
     const visibleStart = toDaytime(dayDate, visibleStartHour, 0, timeZone);
     if (new Date(startIso).getTime() < new Date(visibleStart).getTime()) {
       startIso = clampToIncrement(visibleStart, incrementMinutes, timeZone);
-      endIso = addZonedMinutes(startIso, slotDuration, timeZone);
+      endIso = addElapsedMinutes(startIso, slotDuration);
     }
   }
 

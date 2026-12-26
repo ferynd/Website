@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { enumeratePlannerDays } from '../plannerDays';
 import { buildSeriesOccurrencePatches, expandDailyRecurrence, occurrenceLocalDates } from '../recurrence';
 import type { PlannerEvent } from '../types';
-import { utcIsoToZonedParts, zonedLocalToUtcIso } from '../zonedTime';
+import { utcIsoToZonedParts, zonedLocalToUtcIso, ZonedTimeError } from '../zonedTime';
 
 const tokyoDays = enumeratePlannerDays('2026-03-07', '2026-03-10');
 
@@ -76,6 +76,48 @@ describe('expandDailyRecurrence', () => {
       '09:00',
     ]);
     expect(new Set(occurrences.map((row) => row.start)).size).toBe(4);
+  });
+
+  it('keeps a chosen later fall-back instant on the first occurrence', () => {
+    const days = enumeratePlannerDays('2026-11-01', '2026-11-02');
+    const laterStart = zonedLocalToUtcIso('2026-11-01', '01:30', 'America/New_York', { ambiguous: 'later' });
+    const laterEnd = zonedLocalToUtcIso('2026-11-01', '02:30', 'America/New_York');
+    expect(laterStart).toBe('2026-11-01T06:30:00.000Z');
+    const occurrences = expandDailyRecurrence({
+      dayId: '2026-11-01',
+      dayOrder: days.dayOrder,
+      days: days.days,
+      startTime: '01:30',
+      endTime: '02:30',
+      timeZone: 'America/New_York',
+      recurrence: { mode: 'none' },
+      startAmbiguous: 'later',
+      preserveStart: laterStart,
+      preserveEnd: laterEnd,
+    });
+    expect(occurrences).toHaveLength(1);
+    expect(occurrences[0]?.start).toBe('2026-11-01T06:30:00.000Z');
+  });
+
+  it('carries the later fall-back choice into additional daily occurrences', () => {
+    const days = enumeratePlannerDays('2026-10-31', '2026-11-02');
+    const laterStart = zonedLocalToUtcIso('2026-10-31', '01:30', 'America/New_York');
+    const laterEnd = zonedLocalToUtcIso('2026-10-31', '02:30', 'America/New_York');
+    const occurrences = expandDailyRecurrence({
+      dayId: '2026-10-31',
+      dayOrder: days.dayOrder,
+      days: days.days,
+      startTime: '01:30',
+      endTime: '02:30',
+      timeZone: 'America/New_York',
+      recurrence: { mode: 'daily-until-end' },
+      startAmbiguous: 'later',
+      preserveStart: laterStart,
+      preserveEnd: laterEnd,
+    });
+    expect(occurrences[0]?.start).toBe(laterStart);
+    expect(occurrences[1]?.start).toBe('2026-11-01T06:30:00.000Z');
+    expect(occurrences[2]?.start).toBe(zonedLocalToUtcIso('2026-11-02', '01:30', 'America/New_York'));
   });
 });
 
@@ -166,5 +208,18 @@ describe('buildSeriesOccurrencePatches', () => {
       '11:00',
       '11:00',
     ]);
+  });
+
+  it('rejects a series time that disappears on a spring-forward occurrence', () => {
+    expect(() => buildSeriesOccurrencePatches({
+      selected: series[0],
+      series,
+      days,
+      timeZone: 'America/New_York',
+      patch: {
+        start: zonedLocalToUtcIso('2026-03-07', '02:15', 'America/New_York'),
+        end: zonedLocalToUtcIso('2026-03-07', '02:45', 'America/New_York'),
+      },
+    })).toThrow(ZonedTimeError);
   });
 });

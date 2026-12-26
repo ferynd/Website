@@ -11,6 +11,7 @@ import { compressFile, formatFileSize } from '../lib/image';
 import {
   buildEventInstants,
   inspectLocalTime,
+  isCompleteClockTime,
   overnightEndDate,
   utcIsoToZonedParts,
   ZonedTimeError,
@@ -178,6 +179,21 @@ export default function AddItemModal({
 
   if (!open) return null;
 
+  const completeTimes = isCompleteClockTime(startTime) && isCompleteClockTime(endTime);
+  let overnightHint = false;
+  let ambiguousHint = false;
+  if (day && completeTimes) {
+    try {
+      const endDate = overnightEndDate(day.date, startTime, endTime);
+      overnightHint = endDate !== day.date;
+      ambiguousHint = inspectLocalTime(day.date, startTime, timezone).status === 'ambiguous'
+        || inspectLocalTime(endDate, endTime, timezone).status === 'ambiguous';
+    } catch {
+      overnightHint = false;
+      ambiguousHint = false;
+    }
+  }
+
   const isEditMode = Boolean(initialData);
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -241,7 +257,11 @@ export default function AddItemModal({
       images: uploadedUrls,
       ideaId: idea?.id,
     };
-    await onSubmit(payload, { applyToSeries: applySeries && Boolean(initialData?.groupId) });
+    try {
+      await onSubmit(payload, { applyToSeries: applySeries && Boolean(initialData?.groupId) });
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Those times could not be saved.');
+    }
   };
 
   const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -411,13 +431,12 @@ export default function AddItemModal({
                 Series time edits keep each occurrence on its own day and apply this planner-local clock time.
               </p>
             )}
-            {day && overnightEndDate(day.date, startTime, endTime) !== day.date && (
+            {overnightHint && (
               <p className="text-xs text-text-3 sm:col-span-2">
                 This item ends after midnight on the next planner day.
               </p>
             )}
-            {day && (inspectLocalTime(day.date, startTime, timezone).status === 'ambiguous'
-              || inspectLocalTime(overnightEndDate(day.date, startTime, endTime), endTime, timezone).status === 'ambiguous') && (
+            {ambiguousHint && (
               <fieldset className="sm:col-span-2 rounded-lg border border-border/60 bg-surface-2/70 px-3 py-2 text-sm text-text">
                 <legend className="px-1 text-text-2">This clock time happens twice because of daylight saving.</legend>
                 <label className="mr-4 inline-flex items-center gap-2">

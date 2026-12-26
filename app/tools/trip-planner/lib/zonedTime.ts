@@ -82,6 +82,15 @@ const parseDate = (date: string): Pick<LocalComponents, 'year' | 'month' | 'day'
   return { year, month, day };
 };
 
+export const isCompleteClockTime = (time: string): boolean => {
+  try {
+    parseTime(time);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const parseTime = (time: string): Pick<LocalComponents, 'hour' | 'minute' | 'second'> => {
   const match = TIME_RE.exec(time);
   if (!match) {
@@ -249,6 +258,19 @@ export const inspectLocalTime = (
   return { status: 'unique', instants: matches };
 };
 
+export const ambiguousChoiceForInstant = (
+  date: string,
+  time: string,
+  timeZone: string,
+  instant: string,
+): AmbiguousTimeResolution | undefined => {
+  if (!isCompleteClockTime(time)) return undefined;
+  const inspected = inspectLocalTime(date, time, timeZone);
+  if (inspected.status !== 'ambiguous') return undefined;
+  const normalized = new Date(instant).toISOString();
+  return inspected.instants[inspected.instants.length - 1] === normalized ? 'later' : 'earlier';
+};
+
 export const wallClockOnDate = (
   iso: string,
   targetDate: string,
@@ -323,11 +345,19 @@ export const buildEventInstants = (
   startTime: string,
   endTime: string,
   timeZone: string,
-  options?: { ambiguous?: AmbiguousTimeResolution },
+  options?: {
+    ambiguous?: AmbiguousTimeResolution;
+    startAmbiguous?: AmbiguousTimeResolution;
+    endAmbiguous?: AmbiguousTimeResolution;
+  },
 ): { start: string; end: string } => {
-  const start = zonedLocalToUtcIso(dayDate, startTime, timeZone, options);
+  const start = zonedLocalToUtcIso(dayDate, startTime, timeZone, {
+    ambiguous: options?.startAmbiguous ?? options?.ambiguous,
+  });
   const endDate = overnightEndDate(dayDate, startTime, endTime);
-  const end = zonedLocalToUtcIso(endDate, endTime, timeZone, options);
+  const end = zonedLocalToUtcIso(endDate, endTime, timeZone, {
+    ambiguous: options?.endAmbiguous ?? options?.ambiguous,
+  });
   if (new Date(end).getTime() <= new Date(start).getTime()) {
     throw new ZonedTimeError('invalid', 'End time must be after start time.');
   }

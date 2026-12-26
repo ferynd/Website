@@ -82,6 +82,7 @@ import type {
 } from './lib/types';
 import { derivePlannerDays, enumeratePlannerDays } from './lib/plannerDays';
 import { buildSeriesOccurrencePatches } from './lib/recurrence';
+import { fallbackPlannerId, reconcileSelectedPlannerId } from './lib/selectedPlanner';
 import { readSelectedPlannerId, writeSelectedPlannerId } from './lib/selectedPlannerStorage';
 
 const EVENT_ICON_BY_TYPE: Record<PlannerEvent['type'], string> = {
@@ -286,6 +287,10 @@ export const PlanProvider = ({
   const [events, setEvents] = useState<PlannerEventRecord[]>([]);
   const [activityIdeas, setActivityIdeas] = useState<IdeaRecord[]>([]);
   const mountedRef = useRef(false);
+  const plannersRef = useRef<Planner[]>([]);
+  const plannersReadyRef = useRef(false);
+  const confirmedPlannerIdsRef = useRef(new Set<string>());
+  const unconfirmedCreatedIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -312,18 +317,39 @@ export const PlanProvider = ({
   useEffect(() => {
     if (!user) {
       setPlanners([]);
+      plannersRef.current = [];
       setPlannersReady(false);
+      plannersReadyRef.current = false;
+      confirmedPlannerIdsRef.current = new Set();
+      unconfirmedCreatedIdRef.current = null;
       return undefined;
     }
     setPlannersReady(false);
+    plannersReadyRef.current = false;
     const stored = readSelectedPlannerId(user.uid);
     if (stored && !plannerId) {
       setActivePlannerId(stored);
     }
     const unsubscribe = watchUserPlanners(user.uid, (next) => {
       if (!mountedRef.current) return;
+      const accessibleIds = next.map((entry) => entry.id);
+      for (const id of accessibleIds) {
+        confirmedPlannerIdsRef.current.add(id);
+      }
+      if (unconfirmedCreatedIdRef.current && accessibleIds.includes(unconfirmedCreatedIdRef.current)) {
+        unconfirmedCreatedIdRef.current = null;
+      }
+      plannersRef.current = next;
       setPlanners(next);
-      setActivePlannerId((current) => current ?? next[0]?.id ?? null);
+      setActivePlannerId((current) =>
+        reconcileSelectedPlannerId({
+          currentId: current,
+          accessibleIds,
+          keepUnconfirmedId: unconfirmedCreatedIdRef.current,
+          preferredId: plannerId,
+        }),
+      );
+      plannersReadyRef.current = true;
       setPlannersReady(true);
     });
     return () => unsubscribe();
@@ -348,6 +374,17 @@ export const PlanProvider = ({
     let unsubscribe: () => void = () => undefined;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let attempt = 0;
+    const recoverUnavailablePlanner = () => {
+      setPlanner(null);
+      setPlannerDocReady(false);
+      setActivePlannerId((current) => {
+        if (current !== activePlannerId) return current;
+        return fallbackPlannerId(
+          activePlannerId,
+          plannersRef.current.map((entry) => entry.id),
+        );
+      });
+    };
     const subscribe = () => {
       unsubscribe = watchPlanner(activePlannerId, (plannerData, error) => {
         if (!mountedRef.current || cancelled) {
@@ -358,15 +395,24 @@ export const PlanProvider = ({
           if (attempt < 6) {
             attempt += 1;
             retryTimer = setTimeout(subscribe, 150 * attempt);
+            return;
           }
+          recoverUnavailablePlanner();
           return;
         }
         if (!plannerData) {
           if (!receivedPlanner) {
+            const confirmedMissing =
+              plannersReadyRef.current
+              && unconfirmedCreatedIdRef.current !== activePlannerId
+              && !confirmedPlannerIdsRef.current.has(activePlannerId)
+              && !plannersRef.current.some((entry) => entry.id === activePlannerId);
+            if (confirmedMissing) {
+              recoverUnavailablePlanner();
+            }
             return;
           }
-          setPlanner(null);
-          setPlannerDocReady(false);
+          recoverUnavailablePlanner();
           return;
         }
         attempt = 0;
@@ -531,11 +577,14 @@ export const PlanProvider = ({
         createdAt: now,
         updatedAt: now,
       };
+      unconfirmedCreatedIdRef.current = ref.id;
       setPlanner(created);
       setActivePlannerId(ref.id);
       setPlanners((current) => {
         if (current.some((entry) => entry.id === ref.id)) return current;
-        return [...current, created].sort((a, b) => a.name.localeCompare(b.name));
+        const next = [...current, created].sort((a, b) => a.name.localeCompare(b.name));
+        plannersRef.current = next;
+        return next;
       });
       return ref.id;
     },

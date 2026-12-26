@@ -1,10 +1,13 @@
 import type { PlannerDay, PlannerEvent } from './types';
 import {
+  ambiguousChoiceForInstant,
   buildEventInstants,
   utcIsoToZonedParts,
   wallClockOnDate,
   overnightEndDate,
   zonedLocalToUtcIso,
+  ZonedTimeError,
+  type AmbiguousTimeResolution,
 } from './zonedTime';
 
 export interface RecurrencePlanInput {
@@ -15,6 +18,10 @@ export interface RecurrencePlanInput {
   endTime: string;
   timeZone: string;
   recurrence: { mode: 'none' } | { mode: 'daily-count'; count: number } | { mode: 'daily-until-end' };
+  startAmbiguous?: AmbiguousTimeResolution;
+  endAmbiguous?: AmbiguousTimeResolution;
+  preserveStart?: string;
+  preserveEnd?: string;
 }
 
 export interface RecurrenceOccurrence {
@@ -29,7 +36,18 @@ export const expandDailyRecurrence = (input: RecurrencePlanInput): RecurrenceOcc
   if (startIndex < 0) {
     const day = input.days[input.dayId];
     if (!day) return [];
-    const instants = buildEventInstants(day.date, input.startTime, input.endTime, input.timeZone);
+    if (input.preserveStart && input.preserveEnd) {
+      return [{
+        dayId: input.dayId,
+        date: day.date,
+        start: input.preserveStart,
+        end: input.preserveEnd,
+      }];
+    }
+    const instants = buildEventInstants(day.date, input.startTime, input.endTime, input.timeZone, {
+      startAmbiguous: input.startAmbiguous,
+      endAmbiguous: input.endAmbiguous,
+    });
     return [{ dayId: input.dayId, date: day.date, ...instants }];
   }
 
@@ -46,7 +64,19 @@ export const expandDailyRecurrence = (input: RecurrencePlanInput): RecurrenceOcc
     if (!dayId) break;
     const day = input.days[dayId];
     if (!day) continue;
-    const instants = buildEventInstants(day.date, input.startTime, input.endTime, input.timeZone);
+    if (offset === 0 && input.preserveStart && input.preserveEnd) {
+      occurrences.push({
+        dayId,
+        date: day.date,
+        start: input.preserveStart,
+        end: input.preserveEnd,
+      });
+      continue;
+    }
+    const instants = buildEventInstants(day.date, input.startTime, input.endTime, input.timeZone, {
+      startAmbiguous: input.startAmbiguous,
+      endAmbiguous: input.endAmbiguous,
+    });
     occurrences.push({ dayId, date: day.date, ...instants });
   }
   return occurrences;
@@ -117,9 +147,31 @@ export const buildSeriesOccurrencePatches = ({
     if (temporalChange) {
       const day = days[occurrence.dayId];
       const occurrenceDate = day?.date ?? utcIsoToZonedParts(occurrence.start, timeZone).date;
-      const start = zonedLocalToUtcIso(occurrenceDate, startParts.time, timeZone, { nonexistent: 'next' });
+      const startAmbiguous = ambiguousChoiceForInstant(
+        startParts.date,
+        startParts.time,
+        timeZone,
+        nextStart,
+      );
+      const endAmbiguous = ambiguousChoiceForInstant(
+        endParts.date,
+        endParts.time,
+        timeZone,
+        nextEnd,
+      );
+      const start = zonedLocalToUtcIso(occurrenceDate, startParts.time, timeZone, {
+        ambiguous: startAmbiguous,
+      });
       const endDate = overnightEndDate(occurrenceDate, startParts.time, endParts.time);
-      const end = zonedLocalToUtcIso(endDate, endParts.time, timeZone, { nonexistent: 'next' });
+      const end = zonedLocalToUtcIso(endDate, endParts.time, timeZone, {
+        ambiguous: endAmbiguous,
+      });
+      if (new Date(end).getTime() <= new Date(start).getTime()) {
+        throw new ZonedTimeError(
+          'invalid',
+          `Series time ${startParts.time}–${endParts.time} is not a valid interval on ${occurrenceDate}.`,
+        );
+      }
       nextPatch.start = start;
       nextPatch.end = end;
       nextPatch.dayId = occurrence.dayId;

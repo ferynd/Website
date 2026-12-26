@@ -78,4 +78,21 @@ describe('computeIdeaSlot', () => {
     });
     expect(result.start.toISOString()).toBe(zonedLocalToUtcIso('2024-05-20', '09:00', 'Asia/Tokyo'));
   });
+
+  it('uses elapsed duration so a fall-back gap does not overlap the next event', () => {
+    const existingStart = zonedLocalToUtcIso('2026-11-01', '02:30', 'America/New_York');
+    const existingEnd = zonedLocalToUtcIso('2026-11-01', '04:00', 'America/New_York');
+    const result = computeIdeaSlot({
+      dayDate: '2026-11-01',
+      visibleStartHour: 0,
+      visibleEndHour: 20,
+      incrementMinutes: 30,
+      durationMinutes: 180,
+      timeZone: 'America/New_York',
+      existingEvents: [{ start: existingStart, end: existingEnd }],
+    });
+    expect(result.start.toISOString()).toBe(zonedLocalToUtcIso('2026-11-01', '00:00', 'America/New_York'));
+    expect(result.end.getTime() - result.start.getTime()).toBe(180 * 60_000);
+    expect(result.end.getTime()).toBeLessThanOrEqual(new Date(existingStart).getTime());
+  });
 });

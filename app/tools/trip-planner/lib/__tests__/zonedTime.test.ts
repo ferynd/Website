@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   addCalendarDays,
   addZonedMinutes,
+  ambiguousChoiceForInstant,
   buildEventInstants,
   compareCalendarDates,
   durationMinutes,
   formatPlannerDateLabel,
   formatZonedTime,
   inspectLocalTime,
+  isCompleteClockTime,
   isValidTimeZone,
   minutesFromVisibleStart,
   overnightEndDate,
@@ -115,5 +117,26 @@ describe('validation and overnight positioning', () => {
       zonedLocalToUtcIso('2026-03-08', '03:00', 'America/New_York'),
     );
     expect(inspectLocalTime('2024-05-20', '09:00', 'Asia/Tokyo').status).toBe('unique');
+  });
+
+  it('treats incomplete clock strings as unfinished rather than throwing during diagnostics', () => {
+    expect(isCompleteClockTime('')).toBe(false);
+    expect(isCompleteClockTime('09:00')).toBe(true);
+    expect(isCompleteClockTime('9:00')).toBe(false);
+  });
+
+  it('recovers the later fall-back choice from a stored instant', () => {
+    expect(ambiguousChoiceForInstant(
+      '2026-11-01',
+      '01:30',
+      'America/New_York',
+      '2026-11-01T06:30:00.000Z',
+    )).toBe('later');
+    expect(ambiguousChoiceForInstant(
+      '2026-11-01',
+      '01:30',
+      'America/New_York',
+      '2026-11-01T05:30:00.000Z',
+    )).toBe('earlier');
   });
 });

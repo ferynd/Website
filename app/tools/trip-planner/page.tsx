@@ -43,7 +43,7 @@ import { writeTargetsCurrentPlanner } from './lib/plannerLocalState';
 import { auth, isAdmin as isAdminUser } from './lib/firebase';
 import { computeIdeaSlot } from './lib/scheduling';
 import { plannerChangelogCol } from './lib/db';
-import { utcIsoToZonedParts } from './lib/zonedTime';
+import { ambiguousChoiceForInstant, utcIsoToZonedParts } from './lib/zonedTime';
 
 /* ------------------------------------------------------------ */
 /* CONFIGURATION: changelog fetch behavior                      */
@@ -472,17 +472,21 @@ const TripPlannerShell = () => {
       const dayOrder = plannerWithDays?.dayOrder ?? [];
       const days = plannerWithDays?.days ?? {};
       const timeZone = draft.timezone;
-      const wallStart = utcIsoToZonedParts(draft.start, timeZone).time;
-      const wallEnd = utcIsoToZonedParts(draft.end, timeZone).time;
-      const fallbackDate = days[draft.dayId]?.date ?? utcIsoToZonedParts(draft.start, timeZone).date;
+      const startParts = utcIsoToZonedParts(draft.start, timeZone);
+      const endParts = utcIsoToZonedParts(draft.end, timeZone);
+      const fallbackDate = days[draft.dayId]?.date ?? startParts.date;
       const occurrences = expandDailyRecurrence({
         dayId: draft.dayId,
         dayOrder: dayOrder.length > 0 ? dayOrder : [draft.dayId],
         days: Object.keys(days).length > 0 ? days : { [draft.dayId]: { id: draft.dayId, date: fallbackDate } },
-        startTime: wallStart,
-        endTime: wallEnd,
+        startTime: startParts.time,
+        endTime: endParts.time,
         timeZone,
         recurrence: draft.recurrence,
+        startAmbiguous: ambiguousChoiceForInstant(startParts.date, startParts.time, timeZone, draft.start),
+        endAmbiguous: ambiguousChoiceForInstant(endParts.date, endParts.time, timeZone, draft.end),
+        preserveStart: draft.start,
+        preserveEnd: draft.end,
       });
       const shouldApplyGroup = draft.recurrence.mode !== 'none' && occurrences.length > 1;
       const groupId = shouldApplyGroup ? crypto.randomUUID() : undefined;
@@ -578,6 +582,7 @@ const TripPlannerShell = () => {
         closeAddItemModal();
       } catch (error) {
         console.error('Failed to save itinerary item', error);
+        throw error;
       }
     },
     [
