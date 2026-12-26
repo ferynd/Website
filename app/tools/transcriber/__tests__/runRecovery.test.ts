@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  downloadedAfterTranscriptEdit,
   LEAVE_PAGE_CONFIRM_MESSAGE,
   shouldConfirmInAppNavigation,
   shouldProtectUnload,
@@ -18,6 +19,12 @@ describe('unload and recovery protection', () => {
 
   it('does not warn after the user downloaded the result and the run is idle', () => {
     expect(shouldProtectUnload({ running: false, hasTranscript: true, downloaded: true })).toBe(false);
+  });
+
+  it('treats a restored transcript as undownloaded again', () => {
+    const downloaded = downloadedAfterTranscriptEdit(true, true);
+    expect(downloaded).toBe(false);
+    expect(shouldProtectUnload({ running: false, hasTranscript: true, downloaded })).toBe(true);
   });
 
   it('states that caches and transcripts are tab-local', () => {

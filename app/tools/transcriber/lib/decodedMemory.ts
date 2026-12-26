@@ -62,8 +62,10 @@ export function estimateDecodedPeakMemory(input: DecodedMemoryEstimateInput): De
   const slots = Math.max(1, Math.floor(input.parallelEncodedSlots ?? OPENAI_PARALLEL_CHUNK_REQUESTS));
   const encodedSlotBytes = slots * OPENAI_CHUNK_ENCODE_SLOT_BYTES;
   // Steady peak is the decoded float32 buffer, an optional silence-trimmed copy,
-  // and the in-flight encoded WAV slots. The source ArrayBuffer is released
-  // after decode and is not counted as a second full-duration copy.
+  // and the in-flight encoded WAV slots. decodeToMono16k reuses the mono
+  // channel buffer instead of slice()-copying it, and silence-removal-off
+  // concatenation reuses that same decode buffer. The source ArrayBuffer is
+  // released after decode and is not counted as a second full-duration copy.
   const peakBytes = decodedFloat32Bytes + concatenatedCopyBytes + encodedSlotBytes;
   return { durationSec, decodedFloat32Bytes, concatenatedCopyBytes, encodedSlotBytes, peakBytes };
 }

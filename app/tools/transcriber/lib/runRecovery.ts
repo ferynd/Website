@@ -26,6 +26,11 @@ export function shouldProtectUnload(input: UnloadProtectionInput): boolean {
   return input.hasTranscript && !input.downloaded;
 }
 
+/** Restoring suppressed phrases changes the cleaned transcript, so a prior download is stale. */
+export function downloadedAfterTranscriptEdit(downloaded: boolean, transcriptChanged: boolean): boolean {
+  return transcriptChanged ? false : downloaded;
+}
+
 export interface InAppNavigationInput {
   protect: boolean;
   currentUrl: string;

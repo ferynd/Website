@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fingerprintContent } from '../lib/stageCacheKeys';
 import {
+  canRestoreSuppressedIntoCleaned,
   classificationInputAfterRestore,
   rebuildTranscriptAfterRestore,
 } from '../lib/restoreTranscript';
@@ -61,5 +62,31 @@ describe('restore suppressed phrases', () => {
     expect(refreshed.cacheKeyBase).not.toBe(previous.cacheKeyBase);
     expect(refreshed.cacheKeyBase).toContain(fingerprintContent(restored.turnBlocks));
     expect(refreshed.blocks.every((block) => block.tag === undefined)).toBe(true);
+  });
+
+  it('refuses restoration when recovery completed with raw output only', () => {
+    const removed = [seg(0, 1, 'Unknown', 'Hold on.', 's1'), seg(20, 21, 'Unknown', 'Hold on.', 's2')];
+    const fragment = rebuildTranscriptAfterRestore({
+      cleanedSegments: [],
+      removedSegments: removed,
+      mergeTurnsEnabled: true,
+      mergeGapSeconds: 2.5,
+    });
+    expect(fragment.cleanedText).toMatch(/Hold on/);
+    expect(fragment.cleanedSegments).toHaveLength(2);
+    expect(
+      canRestoreSuppressedIntoCleaned({
+        cleanedText: null,
+        cleanedSegmentCount: 0,
+        removedSegmentCount: 2,
+      }),
+    ).toBe(false);
+    expect(
+      canRestoreSuppressedIntoCleaned({
+        cleanedText: '[00:00:05] Kait: hello',
+        cleanedSegmentCount: 1,
+        removedSegmentCount: 2,
+      }),
+    ).toBe(true);
   });
 });

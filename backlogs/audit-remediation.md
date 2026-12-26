@@ -93,7 +93,7 @@ For “continue implementing fixes,” “continue audit remediation,” or “c
   - **Depends:** AR-18 for browser harness expansion; AR-06 for API contract jobs. **Evidence:** T12, T12A.
   - **Accept:** quiet/repeated-phrase corpus has no unacceptable omissions; default context is neutral; peak memory is measured/bounded; cancellation cleans provider files and retains safe progress; unload/recovery behavior is accurate and tested.
   - **Do not reimplement:** PR #152 closed F-057, F-058, F-062, and F-063.
-  > pushed — Codex P2 follow-up: in-app navigation guard, restore classification inputs, structured memory refusals, PCM copy accounting, fresh reclassify AbortController; checks: lint, docs/contract, unit 2367, CalorieTracker 1269, api 46, build, Playwright auth 26; commit: `332592f`; PR: #278
+  > pushed — Codex P2 follow-up on `2fae3e5`: reuse decode-stage mono PCM, reset download protection after restore, refuse restore after raw-only recovery; checks: lint, docs/contract, unit 2371, CalorieTracker 1269, api 46, build, Playwright auth 26; commit: pending; PR: #278
 
 ## WAVE 4 — Tool correctness
 

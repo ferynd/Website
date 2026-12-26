@@ -14,6 +14,10 @@ describe('decoded memory preflight', () => {
     expect(threeHour.peakBytes).toBeGreaterThan(halfHour.peakBytes);
     expect(threeHour.peakBytes).toBeLessThanOrEqual(MAX_DECODED_PEAK_BYTES);
     expect(preflightDecodedMemory({ durationSec: MAX_DECODE_DURATION_SECONDS }).ok).toBe(true);
+    // Decode reuses the mono channel buffer, so the default 3h path stays one
+    // float32 copy (~659 MiB) plus encoded slots, under the 768 MiB budget.
+    expect(threeHour.decodedFloat32Bytes).toBe(MAX_DECODE_DURATION_SECONDS * 16000 * 4);
+    expect(threeHour.concatenatedCopyBytes).toBe(0);
   });
 
   it('refuses a recording longer than the documented duration cap before decode', () => {

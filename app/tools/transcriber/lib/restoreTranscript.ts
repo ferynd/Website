@@ -57,6 +57,15 @@ function blocksFromSegments(
   }));
 }
 
+/** Restore is only valid when a cleaned transcript still holds the kept segments. */
+export function canRestoreSuppressedIntoCleaned(input: {
+  cleanedText: string | null;
+  cleanedSegmentCount: number;
+  removedSegmentCount: number;
+}): boolean {
+  return Boolean(input.cleanedText) && input.cleanedSegmentCount > 0 && input.removedSegmentCount > 0;
+}
+
 /** Reinserts suppressed segments and rebuilds untagged turn blocks / cleaned text. */
 export function rebuildTranscriptAfterRestore(input: RestoreTranscriptInput): RestoredTranscript {
   const restored = restoreSuppressedSegments(input.cleanedSegments, input.removedSegments).map(

@@ -285,7 +285,7 @@ export default function TranscriptOutput({
               </li>
             ))}
           </ul>
-          {onRestoreSuppressed && (
+          {onRestoreSuppressed && state.cleanedText && state.cleanedSegments.length > 0 && (
             <Button type="button" variant="ghost" size="sm" onClick={onRestoreSuppressed}>
               Restore removed phrases
             </Button>

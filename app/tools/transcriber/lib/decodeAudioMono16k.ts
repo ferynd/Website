@@ -10,6 +10,8 @@
 // don't implement meaningfully — mirrors lib/audioDuration.ts's approach.
 // Kept intentionally thin so there's little logic left uncovered.
 
+import { reuseOrCopyMonoChannel } from './monoChannel';
+
 /** Gemini itself downsamples audio input to 16 kHz mono internally, so
  * encoding at this rate client-side loses nothing Gemini would keep anyway
  * — and keeps each per-window upload small regardless of the source
@@ -53,7 +55,10 @@ function createAudioContext(): AudioContext {
 /** Averages all channels of an AudioBuffer down to a single mono Float32Array — see lib/processReferenceClip.ts's original for the `Float32Array<ArrayBuffer>` typing rationale. */
 function downmixToMono(buffer: AudioBuffer): Float32Array<ArrayBuffer> {
   const { numberOfChannels, length } = buffer;
-  if (numberOfChannels <= 1) return buffer.getChannelData(0).slice();
+  // Reuse the decoded mono channel instead of slice()-copying it. The
+  // AudioBuffer and a full-duration clone would otherwise coexist and push a
+  // 3-hour recording over the decoded-memory budget.
+  if (numberOfChannels <= 1) return reuseOrCopyMonoChannel(buffer.getChannelData(0));
 
   const mono = new Float32Array(length);
   for (let channel = 0; channel < numberOfChannels; channel++) {
@@ -83,7 +88,7 @@ async function resampleTo16k(
   source.start();
 
   const rendered = await offlineCtx.startRendering();
-  return rendered.getChannelData(0).slice();
+  return reuseOrCopyMonoChannel(rendered.getChannelData(0));
 }
 
 /**
@@ -98,21 +103,18 @@ export async function decodeToMono16k(blob: Blob): Promise<DecodedMonoAudio> {
   const arrayBuffer = await blob.arrayBuffer();
   const audioContext = createAudioContext();
 
-  let decoded: AudioBuffer;
   try {
     // decodeAudioData can detach/consume the buffer it's given in some
     // implementations — pass a fresh copy so callers that hold onto
     // `arrayBuffer` are never surprised.
-    decoded = await audioContext.decodeAudioData(arrayBuffer.slice(0));
+    const decoded = await audioContext.decodeAudioData(arrayBuffer.slice(0));
+    const durationSec = decoded.duration;
+    const mono = downmixToMono(decoded);
+    const samples = await resampleTo16k(mono, decoded.sampleRate);
+    return { samples, sampleRate: AUDIO_MONO_SAMPLE_RATE, durationSec };
   } finally {
     await audioContext.close().catch(() => {});
   }
-
-  const durationSec = decoded.duration;
-  const mono = downmixToMono(decoded);
-  const samples = await resampleTo16k(mono, decoded.sampleRate);
-
-  return { samples, sampleRate: AUDIO_MONO_SAMPLE_RATE, durationSec };
 }
 
 /** Extracts [startSec, endSec) from decoded mono samples, clamped to the buffer's bounds. */

@@ -9,6 +9,7 @@ import AuthForm from '../trip-cost/components/AuthForm';
 import { auth, isAllowedUser } from './lib/firebase';
 import { DEFAULT_CONTEXT_NOTES } from './lib/constants';
 import {
+  downloadedAfterTranscriptEdit,
   LEAVE_PAGE_CONFIRM_MESSAGE,
   shouldConfirmInAppNavigation,
   shouldProtectUnload,
@@ -206,7 +207,16 @@ function TranscriberShell({ user }: { user: User }) {
             state={state}
             onReset={reset}
             onReclassify={reclassify}
-            onRestoreSuppressed={restoreSuppressed}
+            onRestoreSuppressed={() => {
+              const canRestore =
+                Boolean(state.cleanedText) &&
+                state.cleanedSegments.length > 0 &&
+                (state.suppressionReport?.removedSegments?.length ?? 0) > 0;
+              restoreSuppressed();
+              if (canRestore) {
+                setDownloaded((prev) => downloadedAfterTranscriptEdit(prev, true));
+              }
+            }}
             downloaded={downloaded}
             onDownloaded={() => setDownloaded(true)}
           />

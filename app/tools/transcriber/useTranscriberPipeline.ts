@@ -75,6 +75,7 @@ import { suppressArtifacts } from './lib/suppressArtifacts';
 import { preflightDecodedMemory } from './lib/decodedMemory';
 import { buildMemoryRefusalAttemptError, normalizeAttemptError } from './lib/attemptError';
 import {
+  canRestoreSuppressedIntoCleaned,
   classificationInputAfterRestore,
   rebuildTranscriptAfterRestore,
 } from './lib/restoreTranscript';
@@ -1910,11 +1911,21 @@ export function useTranscriberPipeline() {
     const removed = preSuppressionSegmentsRef.current;
     if (removed.length === 0) return;
     setState((s) => {
-      if (!s.suppressionReport?.removedSegments?.length) return s;
+      const report = s.suppressionReport;
+      if (
+        !report ||
+        !canRestoreSuppressedIntoCleaned({
+          cleanedText: s.cleanedText,
+          cleanedSegmentCount: s.cleanedSegments.length,
+          removedSegmentCount: report.removedSegments?.length ?? 0,
+        })
+      ) {
+        return s;
+      }
       const settings = readTranscriberSettings();
       const rebuilt = rebuildTranscriptAfterRestore({
         cleanedSegments: s.cleanedSegments,
-        removedSegments: s.suppressionReport.removedSegments as TaggedTranscriptSegment[],
+        removedSegments: (report.removedSegments ?? []) as TaggedTranscriptSegment[],
         mergeTurnsEnabled: settings.mergeTurnsEnabled,
         mergeGapSeconds: settings.mergeGapSeconds,
       });
@@ -1940,7 +1951,7 @@ export function useTranscriberPipeline() {
         warning: taggingWasOn
           ? 'Restored suppressed phrases. Re-run tagging to refresh argument tags for the restored transcript.'
           : s.warning,
-        suppressionReport: { ...s.suppressionReport, removed: [], boundaryTimes: [], removedSegments: [], candidates: s.suppressionReport.candidates },
+        suppressionReport: { ...report, removed: [], boundaryTimes: [], removedSegments: [], candidates: report.candidates },
       };
     });
   }, []);
