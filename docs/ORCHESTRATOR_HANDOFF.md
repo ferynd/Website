@@ -54,7 +54,7 @@ Contracts: [overview](nutrition/README.md), [workflow](nutrition/workflow.md), [
 
 As of 2026-12-26. Verify heads before relying on this section.
 
-Main is `1a8c948` (PR #277, AR-09 transactional collaboration writes). AR-20 is archived. AR-01 stays `[p]` pending live `/api/ready` confirmation and the AR-02 same-release rules gate. AR-09 stays `[p]` because rules still cannot bind member-owned fields and this run cannot deploy rules. AR-12 is pushed on PR #278 at `80ec993`. Codex left a speed-up encoder-memory P2 on `c3863e7`; that fix is pushed. Catalog remains 597.
+Main is `1a8c948` (PR #277, AR-09 transactional collaboration writes). AR-20 is archived. AR-01 stays `[p]` pending live `/api/ready` confirmation and the AR-02 same-release rules gate. AR-09 stays `[p]` because rules still cannot bind member-owned fields and this run cannot deploy rules. AR-12 is pushed on PR #278 at `68866a7`. Codex left three P2s on `c387f4b`; those fixes are pushed. Catalog remains 597.
 
 V5 is done: the #79 live beta validation passed every flow in the isolated project `jlb-calorietracker-beta`. #79 is archived. #82 source work merged as PR #261 (`27222c3`) and is archived; its rules deploy stays gated. Production was never contacted, and all shipped write flags stay false.
 
@@ -62,7 +62,7 @@ The curated catalog stands at 597 profiles on main. Wave 1 imported 4 of 25. Wav
 
 Next, in rough order:
 
-1. AR-12 Transcriber fidelity/memory/cancellation/recovery: PR #278 is open at `80ec993`. Wait for CI, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. AR-09 remains `[p]` after merge `1a8c948` until rules can enforce member-owned fields.
+1. AR-12 Transcriber fidelity/memory/cancellation/recovery: PR #278 is open at `68866a7`. Wait for CI, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. AR-09 remains `[p]` after merge `1a8c948` until rules can enforce member-owned fields.
 2. #60 Part B: parked and approval-gated. ANSWER Q-011 said proceed with changes, not ready for production writes.
 3. Catalog pools: 147 remaining held items, plus pomegranate arils and extra virgin olive oil, and 217 unresolved items after the unresolved-220 pass. Eleven of those 217 are unpublished FNDDS proposals. The 123 branded manifest items need a non-USDA research track.
 4. #61 Part B stays approval-gated. #68 still needs James's approvals for production steps. #71 stays deferred. #82 rules deploy stays gated.
@@ -296,6 +296,8 @@ Append a row at each milestone (PR opened, review sent, review clean, merged). D
 | 2026-12-26 | AR-12 resume/Back findings fixed | #278 | `b8c5fb5` | Cancelled or failed runs with resumable chunks now keep unload and navigation guards, and an accepted Back confirmation is reused for the extra sentinel traversal. Local checks: lint, docs/contract, unit 2383, CalorieTracker 1269, api 46, build, Playwright auth 32. | Wait for CI on the new head, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. |
 | 2026-12-26 | AR-12 speed-up encoder memory P2 | #278 | this branch's head | Codex reviewed `c3863e7` with CI green and left one P2: the speed-up encoder estimate treated the 20 MiB chunk cap as pre-speed-up audio. The fix and regression test are in progress on the same branch. | Finish the encoder-memory P2, re-run checks, push, reply on the review thread. Stop before merge. Do not post `@codex review` from cursor[bot]. |
 | 2026-12-26 | AR-12 speed-up encoder memory P2 fixed | #278 | `80ec993` | Speed-up encoder buffers are now sized from the pre-speed-up source duration of a final-capped chunk. A 110-minute 1.5× four-slot estimate is refused. Local checks: lint, docs/contract, unit 2384, CalorieTracker 1269, api 46, build, Playwright auth 32. | Wait for CI on the new head, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. |
+| 2026-12-26 | AR-12 filtered-download/probe P2s | #278 | this branch's head | Codex reviewed `c387f4b` with CI green and left three P2s: a filtered-only download cleared full-transcript protection, duration probing could fully decode before the memory preflight, and MP3 scanning could misread an M4A payload as mono. Fixes and regression tests are in progress on the same branch. | Finish all three P2s, re-run checks, push, reply on the review threads. Stop before merge. Do not post `@codex review` from cursor[bot]. |
+| 2026-12-26 | AR-12 filtered-download/probe P2s fixed | #278 | `68866a7` | Argument-relevant downloads keep unload protection, duration admission uses metadata and container headers, and channel probes identify the container before any MP3 scan. Local checks: lint, docs/contract, unit 2392, CalorieTracker 1269, api 46, build, Playwright auth 34. | Wait for CI on the new head, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. |
 
 ## Logins and setup
 

@@ -93,7 +93,7 @@ For “continue implementing fixes,” “continue audit remediation,” or “c
   - **Depends:** AR-18 for browser harness expansion; AR-06 for API contract jobs. **Evidence:** T12, T12A.
   - **Accept:** quiet/repeated-phrase corpus has no unacceptable omissions; default context is neutral; peak memory is measured/bounded; cancellation cleans provider files and retains safe progress; unload/recovery behavior is accurate and tested.
   - **Do not reimplement:** PR #152 closed F-057, F-058, F-062, and F-063.
-  > pushed — speed-up encoder memory is sized from the pre-speed-up source duration of a final-capped chunk; checks: lint, docs/contract, unit 2384, CalorieTracker 1269, api 46, build, Playwright auth 32; commit: `80ec993`; PR: #278
+  > pushed — filtered downloads keep full-transcript protection; duration admission is metadata-only; channel probes identify the container before any MP3 scan; checks: lint, docs/contract, unit 2392, CalorieTracker 1269, api 46, build, Playwright auth 34; commit: `68866a7`; PR: #278
 
 ## WAVE 4 — Tool correctness
 
