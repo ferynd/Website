@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { auth } from './lib/firebase';
+import { probeAudioChannelCount } from './lib/audioChannels';
 import { probeAudioDuration } from './lib/audioDuration';
 import {
   aggregateClassifications,
@@ -18,6 +19,7 @@ import { mapWithConcurrency } from './lib/concurrency';
 import {
   ACCEPTED_FILE_EXTENSIONS,
   FALLBACK_TRANSCRIBE_MODEL,
+  GEMINI_SINGLE_CALL_MAX_SECONDS,
   MAPPING_ALGORITHM_VERSION,
   MAX_GEMINI_UPLOAD_BYTES,
   MAX_OPENAI_PREPROCESSED_UPLOAD_BYTES,
@@ -71,6 +73,23 @@ import { analyzeSpeakerQuality, buildQualityWarning, type SpeakerQualityReport }
 import { applySpeakerRepairPatches, buildRepairBatches } from './lib/speakerRepair';
 import { stitchChunkResults, type ChunkResult } from './lib/stitchTranscript';
 import { suppressArtifacts } from './lib/suppressArtifacts';
+import {
+  preflightDecodedMemory,
+  shouldRefuseUnknownDurationDecode,
+  UNKNOWN_DECODE_CHANNEL_COUNT,
+} from './lib/decodedMemory';
+import { buildMemoryRefusalAttemptError, normalizeAttemptError } from './lib/attemptError';
+import {
+  canRestoreSuppressedIntoCleaned,
+  classificationInputAfterRestore,
+  rebuildTranscriptAfterRestore,
+} from './lib/restoreTranscript';
+import {
+  buildCancelledAttemptError,
+  isRunCancelled,
+  replaceAbortController,
+  throwIfAborted,
+} from './lib/runCancellation';
 import type {
   ArgumentTag,
   BlockClassification,
@@ -162,6 +181,8 @@ export interface TranscriberState {
   cleanedText: string | null;
   turnBlocks: TurnBlock[];
   suppressionReport: SuppressionReport | null;
+  /** Silence-removal intervals from OpenAI preprocessing, when that path ran. */
+  preprocessReport: TranscriptionAttempt['preprocessReport'] | null;
   /** Zero-filled per-ArgumentTag counts over turn blocks (lib/argumentTags.ts's buildTagSummary) — null unless this run's separate classification stage ran and succeeded. */
   tagSummary: Record<ArgumentTag, number> | null;
   /** The argument-relevant filtered transcript (lib/argumentTags.ts's formatArgumentRelevantTranscript) — same null conditions as tagSummary. */
@@ -194,6 +215,7 @@ const initialState: TranscriberState = {
   cleanedText: null,
   turnBlocks: [],
   suppressionReport: null,
+  preprocessReport: null,
   tagSummary: null,
   argumentRelevantText: null,
   qualityReport: null,
@@ -211,11 +233,17 @@ const initialState: TranscriberState = {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type JsonRecord = Record<string, any>;
 
-async function postJson(url: string, body: unknown, idToken: string): Promise<{ status: number; json: JsonRecord }> {
+async function postJson(
+  url: string,
+  body: unknown,
+  idToken: string,
+  signal?: AbortSignal,
+): Promise<{ status: number; json: JsonRecord }> {
   const res = await fetch(url, {
     method: 'POST',
     headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal,
   });
   // A platform-level failure (e.g. an edge/gateway 502 or 413) can return an
   // HTML body instead of JSON. Parse defensively so that case still reaches
@@ -327,6 +355,7 @@ interface ClassificationInput {
   blocks: TurnBlock[];
   contextNotes: string;
   cacheKeyBase: string;
+  attemptKey: string;
 }
 
 /** Constructed (not thrown as a real Error) when a Gemini attempt can't even
@@ -374,6 +403,9 @@ export function useTranscriberPipeline() {
   /** The last completed run's untagged blocks — reclassify() reruns ONLY the
    * classification stage from these (never transcription or cleanup). */
   const classificationInputRef = useRef<ClassificationInput | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const preSuppressionSegmentsRef = useRef<TranscriptSegment[]>([]);
+  const signalAborted = () => Boolean(abortRef.current?.signal.aborted);
 
   const startTimer = useCallback(() => {
     startRef.current = Date.now();
@@ -442,7 +474,11 @@ export function useTranscriberPipeline() {
                 model: params.settings.argumentClassifierModel,
               },
               idToken,
+              abortRef.current?.signal,
             );
+            if (signalAborted()) {
+              throw new Error('This transcription run was cancelled.');
+            }
             if (response.status < 200 || response.status >= 300) {
               throw new Error(typeof response.json.error === 'string' ? response.json.error : 'Classification failed.');
             }
@@ -491,6 +527,11 @@ export function useTranscriberPipeline() {
     async function runPipeline(opts: TranscriberRunOptions, forcedProvider?: TranscriptionProviderId): Promise<void> {
       lastRunOptionsRef.current = opts;
       const { file, speakerNames, speakerNotes, contextNotes, strictMode = false, skipCleanup = false, getSpeakerClips } = opts;
+
+      abortRef.current?.abort();
+      const abortController = new AbortController();
+      abortRef.current = abortController;
+      const signal = abortController.signal;
 
       setState({ ...initialState, status: 'validating' });
       startTimer();
@@ -578,6 +619,8 @@ export function useTranscriberPipeline() {
             `This file is ${(file.size / 1024 / 1024).toFixed(1)} MB, which is over ${providerLabel} ${(maxUploadBytes / 1024 / 1024).toFixed(0)} MB upload limit. Compress the audio (lower bitrate) or split it into smaller parts before uploading.`,
           );
         }
+
+        throwIfAborted(signal);
 
         const user = auth.currentUser;
         if (!user) throw new Error('You must be signed in.');
@@ -758,6 +801,15 @@ export function useTranscriberPipeline() {
               if (durationSec === null) {
                 throw buildDurationUnknownError(file, model);
               }
+              const geminiChannels = (await probeAudioChannelCount(file)) ?? UNKNOWN_DECODE_CHANNEL_COUNT;
+              const geminiMemory = preflightDecodedMemory({
+                durationSec,
+                channelCount: geminiChannels,
+                parallelEncodedSlots: 1,
+              });
+              if (!geminiMemory.ok && durationSec > GEMINI_SINGLE_CALL_MAX_SECONDS) {
+                throw buildMemoryRefusalAttemptError(geminiMemory.reason, providerId, model);
+              }
 
               const geminiReferences = wantsGeminiReferences && speakerClips.length > 0 ? speakerClips : undefined;
 
@@ -796,6 +848,7 @@ export function useTranscriberPipeline() {
                 references: geminiReferences,
                 windowCache,
                 idToken,
+                signal,
                 onProgress: (event) => {
                   if (event.phase === 'upload') {
                     setState((s) => ({ ...s, uploadProgress: event.fraction, status: 'uploading' }));
@@ -831,10 +884,37 @@ export function useTranscriberPipeline() {
             } else {
               // Duration is only probed when preprocessing is enabled — it's
               // one more input (alongside file size) to decide whether this
-              // run needs client-side chunking; a probe failure (null) just
-              // means chunking falls back to deciding on size alone, unlike
-              // Gemini where an unknown duration is fatal to the attempt.
+              // run needs client-side chunking. The probe is metadata-only;
+              // a missing duration never falls back to a full decode. Files
+              // that would still be decoded (over the 25 MB upload cap) are
+              // refused when duration stays unknown, unlike Gemini where any
+              // unknown duration is fatal to the attempt.
               const openAiDurationSec = settings.openaiPreprocessing ? await probeAudioDuration(file) : null;
+              if (
+                shouldRefuseUnknownDurationDecode({
+                  preprocessing: settings.openaiPreprocessing,
+                  durationSec: openAiDurationSec,
+                  fileSize: file.size,
+                  uploadCapBytes: MAX_OPENAI_UPLOAD_BYTES,
+                })
+              ) {
+                throw buildMemoryRefusalAttemptError(
+                  'This browser could not determine the recording duration from metadata, so the decoded-memory check cannot run before decoding. Re-export the audio to WAV or MP3, or split the file.',
+                  providerId,
+                  model,
+                );
+              }
+              if (settings.openaiPreprocessing && openAiDurationSec !== null) {
+                const openAiChannels = (await probeAudioChannelCount(file)) ?? UNKNOWN_DECODE_CHANNEL_COUNT;
+                const openAiMemory = preflightDecodedMemory({
+                  durationSec: openAiDurationSec,
+                  channelCount: openAiChannels,
+                  silenceRemoval: settings.openaiSilenceRemoval,
+                  parallelEncodedSlots: settings.openaiParallelChunks,
+                  speedFactor: settings.openaiSpeedFactor,
+                });
+                if (!openAiMemory.ok) throw buildMemoryRefusalAttemptError(openAiMemory.reason, providerId, model);
+              }
 
               // Per-chunk resume cache for the chunked path — reused only on
               // an explicit retry with an identical key; a fresh run (or a
@@ -893,6 +973,7 @@ export function useTranscriberPipeline() {
                 onChunkProgress: (current, total) =>
                   setState((s) => ({ ...s, status: 'transcribing', chunkProgress: { current, total } })),
                 idToken,
+                signal,
                 onUploadProgress: (fraction) =>
                   setState((s) => ({ ...s, uploadProgress: fraction, status: fraction >= 1 ? 'transcribing' : 'uploading' })),
               });
@@ -935,7 +1016,41 @@ export function useTranscriberPipeline() {
               }
             }
           } catch (err) {
-            const attemptError = err as TranscriptionAttemptError;
+            if (isRunCancelled(err) || signal.aborted) {
+              const cancelled = buildCancelledAttemptError(providerId, model);
+              const failedChunkCache = transcribeChunkCacheRef.current;
+              const failedWindowCache = geminiWindowCacheRef.current;
+              let resume: ResumeInfo | null = null;
+              if (failedChunkCache?.chunkCount && failedChunkCache.results.size > 0) {
+                resume = {
+                  stage: 'transcribe',
+                  completedChunks: failedChunkCache.results.size,
+                  totalChunks: failedChunkCache.chunkCount,
+                };
+              } else if (failedWindowCache?.windowCount && failedWindowCache.results.size > 0) {
+                resume = {
+                  stage: 'transcribe',
+                  completedChunks: failedWindowCache.results.size,
+                  totalChunks: failedWindowCache.windowCount,
+                };
+              }
+              finalizeFailed(
+                {
+                  classified: cancelled.classified,
+                  fileName: file.name,
+                  fileSizeBytes: file.size,
+                  browserMime: file.type || 'unknown',
+                  provider: providerId,
+                  model,
+                  upstreamStatus: null,
+                  upstreamBody: cancelled.upstreamBody,
+                  resume,
+                },
+                cancelled.classified.likelyCause,
+              );
+              return;
+            }
+            const attemptError = normalizeAttemptError(err, providerId, model);
             appendDebugEvent(debugLog, {
               kind: 'error',
               category: attemptError.classified.category,
@@ -1029,7 +1144,14 @@ export function useTranscriberPipeline() {
         }
 
         const fallbackNotice = attempt.warnings.find((w) => w.startsWith('Diarized model unavailable')) ?? null;
-        setState((s) => ({ ...s, mode: attempt!.mode, primaryError: fallbackNotice, rawSegments, rawText }));
+        setState((s) => ({
+          ...s,
+          mode: attempt!.mode,
+          primaryError: fallbackNotice,
+          rawSegments,
+          rawText,
+          preprocessReport: attempt!.preprocessReport ?? null,
+        }));
 
         // --- Deterministic global speaker reconciliation (pure, no model
         // call) — links chunk-local identities via overlap/continuity
@@ -1142,6 +1264,7 @@ export function useTranscriberPipeline() {
                       model,
                     },
                     idToken,
+                    signal,
                   );
                   if (response.status < 200 || response.status >= 300) {
                     throw new Error(
@@ -1199,7 +1322,8 @@ export function useTranscriberPipeline() {
               await runRepairPass(SPEAKER_REPAIR_ESCALATION_MODEL, true);
               quality = analyzeSpeakerQuality(workingSegments, { knownNames: speakerNames, repairsApplied });
             }
-          } catch {
+          } catch (err) {
+            if (isRunCancelled(err) || signal.aborted) throw err;
             // Repair is best-effort — a failure never invalidates the transcript.
             addWarningCode('speaker-repair-failed');
           }
@@ -1224,6 +1348,7 @@ export function useTranscriberPipeline() {
         let segmentsForCleanup = workingSegments;
         let boundaryTimes: number[] = [];
 
+        preSuppressionSegmentsRef.current = workingSegments;
         if (settings.suppressionEnabled) {
           const suppressed = suppressArtifacts(workingSegments, settings.suppressionSensitivity);
           segmentsForCleanup = suppressed.segments;
@@ -1282,7 +1407,12 @@ export function useTranscriberPipeline() {
             blocksFingerprint: fingerprintContent(turnBlocks),
             contextNotes,
           });
-          classificationInputRef.current = { blocks: turnBlocks, contextNotes, cacheKeyBase: classifyKeyBase };
+          classificationInputRef.current = {
+            blocks: turnBlocks,
+            contextNotes,
+            cacheKeyBase: classifyKeyBase,
+            attemptKey: currentAttemptKey ?? buildFileKey(file),
+          };
 
           let finalBlocks = turnBlocks;
           let tagSummary: Record<ArgumentTag, number> | null = null;
@@ -1300,6 +1430,7 @@ export function useTranscriberPipeline() {
               allowCacheRead: isExplicitRetry,
               onUsage: (usage) => recordUsage('classify', usage),
             });
+            if (signal.aborted) throw new Error('This transcription run was cancelled.');
             if (classified) {
               finalBlocks = classified.blocks;
               tagSummary = classified.tagSummary;
@@ -1464,6 +1595,7 @@ export function useTranscriberPipeline() {
                   let correctData: JsonRecord;
                   try {
                     const idToken = await user.getIdToken();
+                    throwIfAborted(signal);
                     const response = await postJson(
                       '/api/transcriber/correct',
                       {
@@ -1484,10 +1616,12 @@ export function useTranscriberPipeline() {
                         temperature: settings.cleanupTemperature,
                       },
                       idToken,
+                      signal,
                     );
                     correctStatus = response.status;
                     correctData = response.json;
                   } catch (err) {
+                    if (isRunCancelled(err) || signal.aborted) throw err;
                     const failure: CleanupChunkFailure = {
                       status: null,
                       json: { error: err instanceof Error ? err.message : 'Network error during the cleanup pass.' },
@@ -1549,6 +1683,8 @@ export function useTranscriberPipeline() {
           );
           addWarningCode('cleanup-invalid-response');
         }
+
+        if (signal.aborted) throw new Error('This transcription run was cancelled.');
 
         const chunkFailures = settledWindows
           .filter((result) => result.status === 'rejected')
@@ -1644,6 +1780,26 @@ export function useTranscriberPipeline() {
 
         await finalizeComplete(cleanedSegments, warning, correctionFailedChunks, windows.length, true);
       } catch (err) {
+        if (isRunCancelled(err) || abortRef.current?.signal.aborted) {
+          const cancelled = buildCancelledAttemptError(lastProviderRef.current ?? settings.provider, 'cancelled');
+          finalizeFailed(
+            {
+              classified: cancelled.classified,
+              fileName: file.name,
+              fileSizeBytes: file.size,
+              browserMime: file.type || 'unknown',
+              provider: lastProviderRef.current,
+              model: null,
+              upstreamStatus: null,
+              upstreamBody: cancelled.upstreamBody,
+              resume: attemptCacheRef.current
+                ? { stage: 'cleanup', completedChunks: cleanupCacheRef.current?.results.size ?? 0, totalChunks: cleanupCacheRef.current?.windowCount ?? 0 }
+                : null,
+            },
+            cancelled.classified.likelyCause,
+          );
+          return;
+        }
         const message = err instanceof Error ? err.message : 'Something went wrong.';
         setState((s) => ({
           ...s,
@@ -1723,37 +1879,113 @@ export function useTranscriberPipeline() {
     if (!input || input.blocks.length === 0) return;
     const settings = readTranscriberSettings();
 
-    setState((s) => ({ ...s, status: 'classifying' }));
-    const classified = await runClassificationStage({
-      blocks: input.blocks,
-      contextNotes: input.contextNotes,
-      settings,
-      cacheKeyBase: input.cacheKeyBase,
-      allowCacheRead: true,
-    });
+    // A previous Cancel leaves the shared controller aborted. Standalone
+    // tagging must start from a fresh signal or later retries cannot finish.
+    abortRef.current = replaceAbortController();
+    const signal = abortRef.current.signal;
 
-    if (!classified) {
+    setState((s) => ({ ...s, status: 'classifying' }));
+    try {
+      const classified = await runClassificationStage({
+        blocks: input.blocks,
+        contextNotes: input.contextNotes,
+        settings,
+        cacheKeyBase: input.cacheKeyBase,
+        allowCacheRead: true,
+      });
+
+      if (signal.aborted) {
+        setState((s) => ({ ...s, status: 'complete' }));
+        return;
+      }
+
+      if (!classified) {
+        setState((s) => ({
+          ...s,
+          status: 'complete',
+          warning: 'Argument classification failed — the cleaned transcript is unaffected, but tags are unavailable.',
+        }));
+        return;
+      }
+
+      const argumentRelevantText = formatArgumentRelevantTranscript(classified.blocks, {
+        expandSeconds: settings.argumentExpandSeconds,
+      });
       setState((s) => ({
         ...s,
         status: 'complete',
-        warning: 'Argument classification failed — the cleaned transcript is unaffected, but tags are unavailable.',
+        turnBlocks: classified.blocks,
+        tagSummary: classified.tagSummary,
+        argumentRelevantText,
       }));
-      return;
+    } catch {
+      setState((s) => ({
+        ...s,
+        status: 'complete',
+        warning: signal.aborted
+          ? s.warning
+          : 'Argument classification failed — the cleaned transcript is unaffected, but tags are unavailable.',
+      }));
     }
-
-    const argumentRelevantText = formatArgumentRelevantTranscript(classified.blocks, {
-      expandSeconds: settings.argumentExpandSeconds,
-    });
-    setState((s) => ({
-      ...s,
-      status: 'complete',
-      turnBlocks: classified.blocks,
-      tagSummary: classified.tagSummary,
-      argumentRelevantText,
-    }));
   }, [runClassificationStage]);
 
+  const cancel = useCallback(() => {
+    abortRef.current?.abort();
+  }, []);
+
+  const restoreSuppressed = useCallback(() => {
+    const removed = preSuppressionSegmentsRef.current;
+    if (removed.length === 0) return;
+    setState((s) => {
+      const report = s.suppressionReport;
+      if (
+        !report ||
+        !canRestoreSuppressedIntoCleaned({
+          cleanedText: s.cleanedText,
+          cleanedSegmentCount: s.cleanedSegments.length,
+          removedSegmentCount: report.removedSegments?.length ?? 0,
+        })
+      ) {
+        return s;
+      }
+      const settings = readTranscriberSettings();
+      const rebuilt = rebuildTranscriptAfterRestore({
+        cleanedSegments: s.cleanedSegments,
+        removedSegments: (report.removedSegments ?? []) as TaggedTranscriptSegment[],
+        mergeTurnsEnabled: settings.mergeTurnsEnabled,
+        mergeGapSeconds: settings.mergeGapSeconds,
+      });
+      const previous = classificationInputRef.current;
+      if (previous) {
+        classificationInputRef.current = classificationInputAfterRestore({
+          previous,
+          restoredBlocks: rebuilt.turnBlocks,
+          settings,
+        });
+        classifyCacheRef.current = null;
+      }
+      const taggingWasOn = s.tagSummary !== null;
+      return {
+        ...s,
+        cleanedSegments: rebuilt.cleanedSegments,
+        turnBlocks: rebuilt.turnBlocks,
+        cleanedText: rebuilt.cleanedText,
+        // Stale tags/ranges described the suppressed transcript. Keep a
+        // zero-filled summary so Re-run tagging stays available.
+        tagSummary: taggingWasOn ? buildTagSummary(rebuilt.turnBlocks) : null,
+        argumentRelevantText: null,
+        warning: taggingWasOn
+          ? 'Restored suppressed phrases. Re-run tagging to refresh argument tags for the restored transcript.'
+          : s.warning,
+        suppressionReport: { ...report, removed: [], boundaryTimes: [], removedSegments: [], candidates: report.candidates },
+      };
+    });
+  }, []);
+
   const reset = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    preSuppressionSegmentsRef.current = [];
     stopTimer();
     lastRunOptionsRef.current = null;
     debugLogRef.current = null;
@@ -1768,5 +2000,5 @@ export function useTranscriberPipeline() {
     setState(initialState);
   }, [stopTimer]);
 
-  return { state, run, retryWith, resume, completeWithRawOnly, reclassify, reset };
+  return { state, run, retryWith, resume, completeWithRawOnly, reclassify, reset, cancel, restoreSuppressed };
 }

@@ -54,6 +54,7 @@ export interface TranscriptionAttempt {
     speedFactor: number;
     finalDurationSec: number;
     chunkCount: number;
+    removedIntervals?: { start: number; end: number }[];
   };
 }
 

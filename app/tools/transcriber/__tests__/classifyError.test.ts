@@ -237,6 +237,17 @@ describe('classifyTranscriptionError', () => {
     expect(result.category).not.toBe('platform-limit');
   });
 
+  it('classifies a cancelled/aborted body as cancelled rather than network', () => {
+    const result = classifyTranscriptionError({
+      httpStatus: null,
+      bodyText: 'This transcription run was cancelled.',
+      provider: 'openai-diarized',
+      stage: 'transcribe',
+    });
+    expect(result.category).toBe('cancelled');
+    expect(result.retryProviders).toEqual(['openai-diarized']);
+  });
+
   it('every category has non-empty likelyCause/recommendedAction copy', () => {
     const fixtures: Parameters<typeof classifyTranscriptionError>[0][] = [
       { httpStatus: null, bodyText: '', provider: null, stage: 'transcribe' },

@@ -14,9 +14,12 @@
 import type { TranscriptionMode, TranscriptSegment } from './types';
 import {
   MIN_REMOVABLE_SILENCE_SECONDS,
+  QUIET_SPEECH_KEEP_DBFS,
   SILENCE_DBFS_THRESHOLD,
   SILENCE_EDGE_PAD_SECONDS,
   SILENCE_FRAME_SECONDS,
+  SPEECH_ABOVE_NOISE_DB,
+  SPEECH_HYSTERESIS_DB,
 } from './constants';
 import { POSSIBLE_OVERLAP_DUPLICATE_WARNING, resolveOverlapDuplicates, type OverlapLink } from './reconcileSpeakers';
 
@@ -78,6 +81,7 @@ export interface DetectKeptIntervalsOptions {
   dbfsThreshold?: number;
   minRemovableSeconds?: number;
   edgePadSeconds?: number;
+  quietSpeechKeepDbfs?: number;
 }
 
 /**
@@ -85,9 +89,11 @@ export interface DetectKeptIntervalsOptions {
  * ISN'T a long enough, loud-enough silence to remove) and returns them in
  * ORIGINAL-time seconds, in order, never overlapping.
  *
- * A "removable" silence run is a stretch of consecutive frames (each
- * SILENCE_FRAME_SECONDS long) whose RMS loudness is below
- * SILENCE_DBFS_THRESHOLD, lasting at least MIN_REMOVABLE_SILENCE_SECONDS.
+ * A "removable" silence run is a stretch of consecutive frames classified as
+ * silence by an adaptive detector: estimate the noise floor, require a
+ * frame to sit near that floor AND below QUIET_SPEECH_KEEP_DBFS, and apply
+ * hysteresis so quiet speech is not chopped at a hard global threshold.
+ * A run is only removed once it lasts at least MIN_REMOVABLE_SILENCE_SECONDS.
  * Each removable run is shrunk by SILENCE_EDGE_PAD_SECONDS on both edges
  * (the padding stays with the surrounding speech, never removed) and only
  * actually removed if what remains is at least 0.5s — otherwise the whole
@@ -98,6 +104,37 @@ export interface DetectKeptIntervalsOptions {
  * instead — the caller should never receive an empty keep-list for
  * non-empty audio.
  */
+function percentile(values: number[], fraction: number): number {
+  if (values.length === 0) return SILENCE_FLOOR_DB;
+  const sorted = [...values].sort((a, b) => a - b);
+  const index = Math.min(sorted.length - 1, Math.max(0, Math.floor((sorted.length - 1) * fraction)));
+  return sorted[index];
+}
+
+function classifySpeechFrames(
+  frameDb: number[],
+  quietSpeechKeepDbfs: number,
+  legacyThreshold: number,
+): boolean[] {
+  const noiseFloor = percentile(frameDb, 0.15);
+  const speechOn = Math.max(noiseFloor + SPEECH_ABOVE_NOISE_DB, quietSpeechKeepDbfs);
+  const speechOff = Math.max(noiseFloor + SPEECH_HYSTERESIS_DB, quietSpeechKeepDbfs - SPEECH_HYSTERESIS_DB);
+  const speech: boolean[] = [];
+  let inSpeech = false;
+  for (const db of frameDb) {
+    // Quiet speech at or above the keep floor is always retained, even when
+    // it sits below the historical fixed -45 dBFS threshold.
+    const loudEnough = db >= quietSpeechKeepDbfs || db >= legacyThreshold;
+    if (!inSpeech) {
+      inSpeech = loudEnough || db >= speechOn;
+    } else if (!(loudEnough || db >= speechOff)) {
+      inSpeech = false;
+    }
+    speech.push(inSpeech);
+  }
+  return speech;
+}
+
 export function detectKeptIntervals(
   samples: Float32Array,
   sampleRate: number,
@@ -109,49 +146,42 @@ export function detectKeptIntervals(
   const duration = total / sampleRate;
   const frameSeconds = opts.frameSeconds ?? SILENCE_FRAME_SECONDS;
   const dbfsThreshold = opts.dbfsThreshold ?? SILENCE_DBFS_THRESHOLD;
+  const quietSpeechKeepDbfs = opts.quietSpeechKeepDbfs ?? QUIET_SPEECH_KEEP_DBFS;
   const minRemovableSeconds = opts.minRemovableSeconds ?? MIN_REMOVABLE_SILENCE_SECONDS;
   const edgePadSeconds = opts.edgePadSeconds ?? SILENCE_EDGE_PAD_SECONDS;
 
   const frameSize = Math.max(1, Math.round(frameSeconds * sampleRate));
   const frameCount = Math.ceil(total / frameSize);
 
-  // Fail-safe pre-check: if literally nothing in the recording clears the
-  // silence threshold, this is a wholly-silent (or near-empty) buffer, not a
-  // real recording with removable pauses in it — treat the whole thing as
-  // one kept interval rather than letting the edge-pad shrink below leave
-  // two tiny, useless slivers at the very start/end.
-  let anyLoudFrame = false;
+  const frameDb: number[] = [];
   for (let f = 0; f < frameCount; f++) {
     const s = f * frameSize;
     const e = Math.min(total, s + frameSize);
-    if (rmsToDb(computeRms(samples, s, e)) >= dbfsThreshold) {
-      anyLoudFrame = true;
-      break;
-    }
+    frameDb.push(rmsToDb(computeRms(samples, s, e)));
   }
-  if (!anyLoudFrame) return [{ start: 0, end: duration }];
+  const speechFrames = classifySpeechFrames(frameDb, quietSpeechKeepDbfs, dbfsThreshold);
+
+  // Fail-safe pre-check: if literally nothing in the recording is classified
+  // as speech, this is a wholly-silent (or near-empty) buffer, not a real
+  // recording with removable pauses in it — treat the whole thing as one
+  // kept interval rather than letting the edge-pad shrink below leave two
+  // tiny, useless slivers at the very start/end.
+  if (!speechFrames.some(Boolean)) return [{ start: 0, end: duration }];
 
   const removed: KeptInterval[] = [];
   let i = 0;
   while (i < frameCount) {
-    const frameStart = i * frameSize;
-    const frameEnd = Math.min(total, frameStart + frameSize);
-    const db = rmsToDb(computeRms(samples, frameStart, frameEnd));
-
-    if (db >= dbfsThreshold) {
+    if (speechFrames[i]) {
       i++;
       continue;
     }
 
     // Walk forward through consecutive silent frames.
+    const frameStart = i * frameSize;
     let j = i;
-    let runEndSample = frameEnd;
-    while (j < frameCount) {
-      const s = j * frameSize;
-      const e = Math.min(total, s + frameSize);
-      const frameDb = rmsToDb(computeRms(samples, s, e));
-      if (frameDb >= dbfsThreshold) break;
-      runEndSample = e;
+    let runEndSample = Math.min(total, (i + 1) * frameSize);
+    while (j < frameCount && !speechFrames[j]) {
+      runEndSample = Math.min(total, (j + 1) * frameSize);
       j++;
     }
 

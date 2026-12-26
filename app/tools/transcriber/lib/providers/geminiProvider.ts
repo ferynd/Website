@@ -42,6 +42,12 @@ import { attachChunkProvenance } from '../segmentProvenance';
 import type { ChunkResult } from '../stitchTranscript';
 import type { TranscribeErrorInfo, TranscriptSegment } from '../types';
 import type { SpeakerReferenceClip, TranscriptionAttempt, TranscriptionAttemptError } from './types';
+import {
+  abortSignalWithTimeout,
+  buildCancelledAttemptError,
+  isRunCancelled,
+  throwIfAborted,
+} from '../runCancellation';
 
 /** A voice-reference clip already base64-encoded, ready to embed in the window route's JSON body — see encodeReferences below. */
 interface EncodedReference {
@@ -84,7 +90,10 @@ export interface TranscribeWithGeminiOptions {
   windowCache?: GeminiWindowCache;
   idToken: string;
   onProgress: (event: GeminiProgressEvent) => void;
+  signal?: AbortSignal;
 }
+
+const GEMINI_REQUEST_TIMEOUT_MS = 5 * 60 * 1000;
 
 /** Base64-encodes each reference clip's Blob exactly once (not per-window) — reused across every transcribeWindow() call in a windowed run. Returns undefined for an empty/absent list so the request body omits the field entirely rather than sending `references: []`. */
 async function encodeReferences(references: SpeakerReferenceClip[] | undefined): Promise<EncodedReference[] | undefined> {
@@ -138,16 +147,35 @@ function postUploadWithProgress(
   file: File,
   idToken: string,
   onUploadProgress: (fraction: number) => void,
+  signal?: AbortSignal,
 ): Promise<{ status: number; rawText: string }> {
   return new Promise((resolve, reject) => {
+    throwIfAborted(signal);
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/transcriber/gemini/upload');
     xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
+    xhr.timeout = GEMINI_REQUEST_TIMEOUT_MS;
+    const onAbort = () => xhr.abort();
+    signal?.addEventListener('abort', onAbort);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onUploadProgress(e.loaded / e.total);
     };
-    xhr.onload = () => resolve({ status: xhr.status, rawText: xhr.responseText });
-    xhr.onerror = () => reject(new Error('Network error while uploading.'));
+    xhr.onload = () => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve({ status: xhr.status, rawText: xhr.responseText });
+    };
+    xhr.onerror = () => {
+      signal?.removeEventListener('abort', onAbort);
+      reject(new Error('Network error while uploading.'));
+    };
+    xhr.onabort = () => {
+      signal?.removeEventListener('abort', onAbort);
+      reject(buildCancelledAttemptError('gemini', 'gemini'));
+    };
+    xhr.ontimeout = () => {
+      signal?.removeEventListener('abort', onAbort);
+      reject(new Error('The Gemini upload timed out.'));
+    };
 
     const form = new FormData();
     form.set('file', file, file.name);
@@ -160,14 +188,18 @@ async function uploadFile(
   idToken: string,
   model: string,
   onUploadProgress: (fraction: number) => void,
+  signal?: AbortSignal,
 ): Promise<UploadResult> {
   let status: number;
   let rawText: string;
   try {
-    const result = await postUploadWithProgress(file, idToken, onUploadProgress);
+    const result = await postUploadWithProgress(file, idToken, onUploadProgress, signal);
     status = result.status;
     rawText = result.rawText;
   } catch (err) {
+    if (isRunCancelled(err) || (err as TranscriptionAttemptError)?.classified?.category === 'cancelled') {
+      throw (err as TranscriptionAttemptError)?.classified ? err : buildCancelledAttemptError('gemini', model);
+    }
     throw buildAttemptError({
       httpStatus: null,
       bodyText: err instanceof Error ? err.message : 'Network error while uploading.',
@@ -207,19 +239,28 @@ function sleep(ms: number): Promise<void> {
 }
 
 /** Polls the Gemini file-status route until `state` is 'ACTIVE'. A 'FAILED' state or a timeout both throw a classified stage-'poll' error. */
-async function pollUntilActive(fileName: string, idToken: string, file: File, model: string): Promise<void> {
+async function pollUntilActive(
+  fileName: string,
+  idToken: string,
+  file: File,
+  model: string,
+  signal?: AbortSignal,
+): Promise<void> {
   const deadline = Date.now() + GEMINI_FILE_POLL_TIMEOUT_MS;
 
   for (;;) {
+    throwIfAborted(signal);
     let status: number;
     let json: JsonRecord;
     try {
       const res = await fetch(`/api/transcriber/gemini/file?name=${encodeURIComponent(fileName)}`, {
         headers: { Authorization: `Bearer ${idToken}` },
+        signal: abortSignalWithTimeout(signal, GEMINI_REQUEST_TIMEOUT_MS),
       });
       status = res.status;
       json = await res.json().catch(() => ({}));
     } catch (err) {
+      if (isRunCancelled(err)) throw buildCancelledAttemptError('gemini', model);
       throw buildAttemptError({
         httpStatus: null,
         bodyText: err instanceof Error ? err.message : 'Network error while checking file status.',
@@ -247,6 +288,7 @@ async function pollUntilActive(fileName: string, idToken: string, file: File, mo
     }
 
     await sleep(GEMINI_FILE_POLL_INTERVAL_MS);
+    throwIfAborted(signal);
   }
 }
 
@@ -263,6 +305,7 @@ interface WindowCallParams {
   references?: EncodedReference[];
   idToken: string;
   file: File;
+  signal?: AbortSignal;
 }
 
 async function transcribeWindow(params: WindowCallParams): Promise<TranscriptSegment[]> {
@@ -279,14 +322,17 @@ async function transcribeWindow(params: WindowCallParams): Promise<TranscriptSeg
     references,
     idToken,
     file,
+    signal,
   } = params;
 
   let status: number;
   let json: JsonRecord;
   try {
+    throwIfAborted(signal);
     const res = await fetch('/api/transcriber/gemini/window', {
       method: 'POST',
       headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
+      signal: abortSignalWithTimeout(signal, GEMINI_REQUEST_TIMEOUT_MS),
       body: JSON.stringify({
         fileUri,
         mimeType,
@@ -303,6 +349,7 @@ async function transcribeWindow(params: WindowCallParams): Promise<TranscriptSeg
     status = res.status;
     json = await res.json().catch(() => ({ error: `Server returned a non-JSON response (HTTP ${res.status}).` }));
   } catch (err) {
+    if (isRunCancelled(err)) throw buildCancelledAttemptError('gemini', model);
     throw buildAttemptError({
       httpStatus: null,
       bodyText: err instanceof Error ? err.message : 'Network error while transcribing.',
@@ -353,8 +400,10 @@ function encodeWindowFile(sourceFileName: string, samples: Float32Array<ArrayBuf
  * object, not an Error instance) on any failure.
  */
 export async function transcribeWithGemini(options: TranscribeWithGeminiOptions): Promise<TranscriptionAttempt> {
-  const { file, durationSec, speakerNames, speakerNotes, contextNotes, model, references, windowCache, idToken, onProgress } =
+  const { file, durationSec, speakerNames, speakerNotes, contextNotes, model, references, windowCache, idToken, onProgress, signal } =
     options;
+
+  throwIfAborted(signal);
 
   const warnings: string[] = [];
   let segments: TranscriptSegment[];
@@ -365,7 +414,7 @@ export async function transcribeWithGemini(options: TranscribeWithGeminiOptions)
   const encodedReferences = await encodeReferences(references);
 
   if (durationSec <= GEMINI_SINGLE_CALL_MAX_SECONDS) {
-    const uploaded = await uploadFile(file, idToken, model, (fraction) => onProgress({ phase: 'upload', fraction }));
+    const uploaded = await uploadFile(file, idToken, model, (fraction) => onProgress({ phase: 'upload', fraction }), signal);
 
     // Everything past this point works against a file that now exists on
     // Google's Files API — wrap it in try/finally so the best-effort delete
@@ -374,7 +423,7 @@ export async function transcribeWithGemini(options: TranscribeWithGeminiOptions)
     // until its 48h expiry.
     try {
       onProgress({ phase: 'processing' });
-      await pollUntilActive(uploaded.fileName, idToken, file, model);
+      await pollUntilActive(uploaded.fileName, idToken, file, model, signal);
 
       onProgress({ phase: 'transcribing', current: 1, total: 1 });
       const windowSegments = await transcribeWindow({
@@ -390,6 +439,7 @@ export async function transcribeWithGemini(options: TranscribeWithGeminiOptions)
         references: encodedReferences,
         idToken,
         file,
+        signal,
       });
       segments = attachChunkProvenance(windowSegments, 0);
     } finally {
@@ -444,11 +494,12 @@ export async function transcribeWithGemini(options: TranscribeWithGeminiOptions)
         i,
       );
 
-      const uploadedWindow = await uploadFile(windowFile, idToken, model, (fraction) => onProgress({ phase: 'upload', fraction }));
+      throwIfAborted(signal);
+      const uploadedWindow = await uploadFile(windowFile, idToken, model, (fraction) => onProgress({ phase: 'upload', fraction }), signal);
 
       try {
         onProgress({ phase: 'processing' });
-        await pollUntilActive(uploadedWindow.fileName, idToken, windowFile, model);
+        await pollUntilActive(uploadedWindow.fileName, idToken, windowFile, model, signal);
 
         onProgress({ phase: 'transcribing', current: i + 1, total: windows.length });
         const windowSegments = await transcribeWindow({
@@ -464,6 +515,7 @@ export async function transcribeWithGemini(options: TranscribeWithGeminiOptions)
           references: encodedReferences,
           idToken,
           file: windowFile,
+          signal,
         });
         // Stable ids + window-qualified local identities attach here, BEFORE
         // caching, so cached and fresh windows carry identical provenance.

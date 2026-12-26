@@ -27,6 +27,12 @@
 import { classifyTranscriptionError } from '../classifyError';
 import { mapWithConcurrency } from '../concurrency';
 import {
+  abortSignalWithTimeout,
+  buildCancelledAttemptError,
+  isRunCancelled,
+  throwIfAborted,
+} from '../runCancellation';
+import {
   FALLBACK_TRANSCRIBE_MODEL,
   MAX_OPENAI_UPLOAD_BYTES,
   OPENAI_PARALLEL_CHUNK_REQUESTS,
@@ -62,7 +68,7 @@ export interface TranscribeWithOpenAiOptions {
   allowWhisperFallback: boolean;
   /** Known-speaker reference clips (Phase 4) — the caller (useTranscriberPipeline.ts) is responsible for only passing these when settings.speakerClipsEnabled AND the diarized model is in use; the server independently re-checks both and re-validates size/count. */
   clips?: SpeakerReferenceClip[];
-  /** Probed client-side via lib/audioDuration.ts before this provider runs (only when preprocessing is enabled) — null means unknown, and this run falls back to deciding chunking on file size alone. */
+  /** Probed client-side via metadata-only lib/audioDuration.ts before this provider runs (only when preprocessing is enabled) — null means unknown. Files at or under the 25 MB upload cap can still take the single-request path; larger files are refused before decode. */
   durationSec: number | null;
   /** Long-recording preprocessing/chunking controls — see useTranscriberPipeline.ts's settings.openaiPreprocessing/openaiSilenceRemoval/openaiSpeedFactor. */
   preprocess: { enabled: boolean; silenceRemoval: boolean; speedFactor: number };
@@ -76,7 +82,10 @@ export interface TranscribeWithOpenAiOptions {
   onPreparing?: () => void;
   idToken: string;
   onUploadProgress: (fraction: number) => void;
+  signal?: AbortSignal;
 }
+
+const OPENAI_REQUEST_TIMEOUT_MS = 10 * 60 * 1000;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type JsonRecord = Record<string, any>;
@@ -92,16 +101,35 @@ function postFormWithProgress(
   clips: SpeakerReferenceClip[],
   idToken: string,
   onUploadProgress: (fraction: number) => void,
+  signal?: AbortSignal,
 ): Promise<{ status: number; rawText: string }> {
   return new Promise((resolve, reject) => {
+    throwIfAborted(signal);
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/transcriber/transcribe');
     xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
+    xhr.timeout = OPENAI_REQUEST_TIMEOUT_MS;
+    const onAbort = () => xhr.abort();
+    signal?.addEventListener('abort', onAbort);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onUploadProgress(e.loaded / e.total);
     };
-    xhr.onload = () => resolve({ status: xhr.status, rawText: xhr.responseText });
-    xhr.onerror = () => reject(new Error('Network error while uploading.'));
+    xhr.onload = () => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve({ status: xhr.status, rawText: xhr.responseText });
+    };
+    xhr.onerror = () => {
+      signal?.removeEventListener('abort', onAbort);
+      reject(new Error('Network error while uploading.'));
+    };
+    xhr.onabort = () => {
+      signal?.removeEventListener('abort', onAbort);
+      reject(buildCancelledAttemptError(guessProviderId(model), model));
+    };
+    xhr.ontimeout = () => {
+      signal?.removeEventListener('abort', onAbort);
+      reject(new Error('The transcription request timed out.'));
+    };
 
     const form = new FormData();
     form.set('file', file, file.name);
@@ -184,16 +212,30 @@ async function transcribeOneRequest(
   clips: SpeakerReferenceClip[],
   idToken: string,
   onUploadProgress: (fraction: number) => void,
+  signal?: AbortSignal,
 ): Promise<OneRequestResult> {
   const providerGuess = guessProviderId(model);
 
   let status: number;
   let rawText: string;
   try {
-    const result = await postFormWithProgress(file, speakerNames, model, allowWhisperFallback, clips, idToken, onUploadProgress);
+    throwIfAborted(signal);
+    const result = await postFormWithProgress(
+      file,
+      speakerNames,
+      model,
+      allowWhisperFallback,
+      clips,
+      idToken,
+      onUploadProgress,
+      abortSignalWithTimeout(signal, OPENAI_REQUEST_TIMEOUT_MS),
+    );
     status = result.status;
     rawText = result.rawText;
   } catch (err) {
+    if (isRunCancelled(err) || (err as TranscriptionAttemptError)?.classified?.category === 'cancelled') {
+      throw (err as TranscriptionAttemptError)?.classified ? err : buildCancelledAttemptError(providerGuess, model);
+    }
     throw buildAttemptError({
       httpStatus: null,
       bodyText: err instanceof Error ? err.message : 'Network error while uploading.',
@@ -289,14 +331,17 @@ export async function transcribeWithOpenAi(options: TranscribeWithOpenAiOptions)
     onPreparing,
     idToken,
     onUploadProgress,
+    signal,
   } = options;
+
+  throwIfAborted(signal);
 
   const needsChunking =
     preprocess.enabled &&
     (file.size > MAX_OPENAI_UPLOAD_BYTES || (durationSec !== null && durationSec > OPENAI_SINGLE_REQUEST_MAX_SECONDS));
 
   if (!needsChunking) {
-    const result = await transcribeOneRequest(file, speakerNames, model, allowWhisperFallback, clips, idToken, onUploadProgress);
+    const result = await transcribeOneRequest(file, speakerNames, model, allowWhisperFallback, clips, idToken, onUploadProgress, signal);
     const withProvenance = { ...result, segments: attachChunkProvenance(result.segments, 0) };
     return finalizeAttempt(withProvenance, model, undefined, result.usage ? [result.usage] : undefined);
   }
@@ -351,7 +396,8 @@ export async function transcribeWithOpenAi(options: TranscribeWithOpenAiOptions)
     );
   }
 
-  const total = preprocessed.chunkFiles.length;
+  const total = preprocessed.chunkCount;
+  const chunkIndexes = Array.from({ length: total }, (_, i) => i);
 
   // Chunks run in parallel (bounded by parallelChunkRequests), so
   // progress is reported as an aggregate: upload progress is the mean of
@@ -372,9 +418,10 @@ export async function transcribeWithOpenAi(options: TranscribeWithOpenAiOptions)
   };
 
   const settled = await mapWithConcurrency(
-    preprocessed.chunkFiles,
+    chunkIndexes,
     parallelChunkRequests,
-    async (chunkFile, i): Promise<ChunkTranscriptionResult> => {
+    async (_chunkIndex, i): Promise<ChunkTranscriptionResult> => {
+      throwIfAborted(signal);
       const cached = chunkCache?.get(total, i);
       if (cached) {
         uploadFractions[i] = 1;
@@ -383,6 +430,7 @@ export async function transcribeWithOpenAi(options: TranscribeWithOpenAiOptions)
         return cached;
       }
       try {
+        const chunkFile = await preprocessed.encodeChunk(i);
         const chunkResult = await transcribeOneRequest(
           chunkFile,
           speakerNames,
@@ -394,6 +442,7 @@ export async function transcribeWithOpenAi(options: TranscribeWithOpenAiOptions)
             uploadFractions[i] = fraction;
             reportUploadProgress();
           },
+          signal,
         );
         // Stable ids + chunk-qualified local identities attach here, BEFORE
         // caching, so cached and fresh chunks carry identical provenance.
@@ -402,6 +451,9 @@ export async function transcribeWithOpenAi(options: TranscribeWithOpenAiOptions)
         reportChunkDone();
         return withProvenance;
       } catch (err) {
+        if (isRunCancelled(err) || (err as TranscriptionAttemptError)?.classified?.category === 'cancelled') {
+          throw buildCancelledAttemptError(guessProviderId(model), model);
+        }
         throw prefixChunkError(err as TranscriptionAttemptError, i + 1, total);
       }
     },

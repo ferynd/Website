@@ -20,6 +20,7 @@ export type ErrorCategory =
   | 'platform-limit'
   | 'network'
   | 'auth-config'
+  | 'cancelled'
   | 'unknown';
 
 export interface ClassifiedError {
@@ -165,6 +166,12 @@ function build(
       retryProviders: [],
       suggestsConversion: false,
     },
+    cancelled: {
+      likelyCause: 'This transcription run was cancelled.',
+      recommendedAction: 'Resume to reuse any chunks that already finished, or start a new run.',
+      retryProviders: [],
+      suggestsConversion: false,
+    },
     unknown: {
       likelyCause: 'An unexpected error occurred and could not be classified more precisely.',
       recommendedAction: 'Check the diagnostics below, or retry.',
@@ -192,6 +199,10 @@ function isOwnRouteAuthFailure(bodyText: string): boolean {
 export function classifyTranscriptionError(input: ClassifyTranscriptionErrorInput): ClassifiedError {
   const { httpStatus, provider, stage } = input;
   const bodyText = typeof input.bodyText === 'string' ? input.bodyText : '';
+
+  if (/cancelled|canceled|aborterror/i.test(bodyText)) {
+    return build('cancelled', { retryProviders: provider ? [provider] : [] });
+  }
 
   // No response reached the client at all — a network/timeout failure, not
   // an upstream rejection of any kind.

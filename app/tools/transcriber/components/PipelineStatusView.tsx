@@ -69,7 +69,13 @@ function formatElapsed(ms: number): string {
   return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
 
-export default function PipelineStatusView({ state }: { state: TranscriberState }) {
+export default function PipelineStatusView({
+  state,
+  onCancel,
+}: {
+  state: TranscriberState;
+  onCancel?: () => void;
+}) {
   // currentProvider reflects the provider being attempted right now (set
   // before mode is known); mode reflects the last SUCCESSFUL attempt — using
   // both keeps the gemini-specific step sequence correct both mid-run and
@@ -105,7 +111,18 @@ export default function PipelineStatusView({ state }: { state: TranscriberState 
     <div className="rounded-xl border border-border bg-surface-1 p-6 space-y-4">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">Progress</h2>
-        <span className="text-sm text-text-2 whitespace-nowrap">Elapsed: {formatElapsed(state.elapsedMs)}</span>
+        <div className="flex items-center gap-3">
+          <span className="text-sm text-text-2 whitespace-nowrap">Elapsed: {formatElapsed(state.elapsedMs)}</span>
+          {onCancel && (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="text-sm text-error hover:underline focus-ring"
+            >
+              Cancel run
+            </button>
+          )}
+        </div>
       </div>
 
       {state.status === 'failed' ? (

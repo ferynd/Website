@@ -16,6 +16,11 @@ import {
 } from '@/app/tools/transcriber/lib/gemini/parseGeminiTranscription';
 import { sanitizeUpstreamError } from '@/app/tools/transcriber/lib/sanitizeUpstreamError';
 import type { TranscribeErrorInfo } from '@/app/tools/transcriber/lib/types';
+import {
+  GEMINI_WINDOW_TIMEOUT_MS,
+  isAbortError,
+  requestAbortSignal,
+} from '@/app/tools/transcriber/lib/providerAbort';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type JsonRecord = Record<string, any>;
@@ -152,8 +157,18 @@ export async function POST(req: NextRequest) {
       method: 'POST',
       headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
       body: JSON.stringify(requestBody),
+      signal: requestAbortSignal(req.signal, GEMINI_WINDOW_TIMEOUT_MS),
     });
   } catch (err) {
+    if (isAbortError(err) || req.signal.aborted) {
+      return windowErrorResponse({
+        error: 'This transcription run was cancelled.',
+        model: modelId,
+        stage: 'transcribe',
+        upstreamStatus: null,
+        httpStatus: 499,
+      });
+    }
     return windowErrorResponse({
       error: 'Network error calling Gemini for transcription.',
       model: modelId,

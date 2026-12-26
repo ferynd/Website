@@ -12,6 +12,11 @@ import {
   parseSpeakerRepairPatches,
 } from '@/app/tools/transcriber/lib/speakerRepair';
 import { accumulateStageUsage } from '@/app/tools/transcriber/lib/stageUsage';
+import {
+  CLEANUP_PROVIDER_TIMEOUT_MS,
+  isAbortError,
+  requestAbortSignal,
+} from '@/app/tools/transcriber/lib/providerAbort';
 import type {
   SpeakerRepairApiRequestBody,
   SpeakerRepairPatch,
@@ -133,6 +138,7 @@ export async function POST(req: NextRequest) {
         modelId,
         temperature: CORRECTION_TEMPERATURE,
         responseSchema,
+        signal: requestAbortSignal(req.signal, CLEANUP_PROVIDER_TIMEOUT_MS),
       });
       raw = result.text;
       // Accumulate tokens from every successful provider response — even one
@@ -140,6 +146,9 @@ export async function POST(req: NextRequest) {
       // retry — never just the final winning attempt's tokens.
       if (result.usage) usage = accumulateStageUsage(usage, result.usage, requests);
     } catch (err) {
+      if (isAbortError(err) || req.signal.aborted) {
+        return NextResponse.json({ error: 'This transcription run was cancelled.' }, { status: 499 });
+      }
       lastError = err instanceof Error ? err.message : 'Speaker repair failed.';
       continue;
     }

@@ -10,6 +10,8 @@
 // don't implement meaningfully — mirrors lib/audioDuration.ts's approach.
 // Kept intentionally thin so there's little logic left uncovered.
 
+import { reuseOrCopyMonoChannel } from './monoChannel';
+
 /** Gemini itself downsamples audio input to 16 kHz mono internally, so
  * encoding at this rate client-side loses nothing Gemini would keep anyway
  * — and keeps each per-window upload small regardless of the source
@@ -53,7 +55,10 @@ function createAudioContext(): AudioContext {
 /** Averages all channels of an AudioBuffer down to a single mono Float32Array — see lib/processReferenceClip.ts's original for the `Float32Array<ArrayBuffer>` typing rationale. */
 function downmixToMono(buffer: AudioBuffer): Float32Array<ArrayBuffer> {
   const { numberOfChannels, length } = buffer;
-  if (numberOfChannels <= 1) return buffer.getChannelData(0).slice();
+  // Reuse the decoded mono channel instead of slice()-copying it. The
+  // AudioBuffer and a full-duration clone would otherwise coexist and push a
+  // 3-hour recording over the decoded-memory budget.
+  if (numberOfChannels <= 1) return reuseOrCopyMonoChannel(buffer.getChannelData(0));
 
   const mono = new Float32Array(length);
   for (let channel = 0; channel < numberOfChannels; channel++) {
@@ -83,7 +88,7 @@ async function resampleTo16k(
   source.start();
 
   const rendered = await offlineCtx.startRendering();
-  return rendered.getChannelData(0).slice();
+  return reuseOrCopyMonoChannel(rendered.getChannelData(0));
 }
 
 /**
@@ -98,21 +103,30 @@ export async function decodeToMono16k(blob: Blob): Promise<DecodedMonoAudio> {
   const arrayBuffer = await blob.arrayBuffer();
   const audioContext = createAudioContext();
 
-  let decoded: AudioBuffer;
   try {
     // decodeAudioData can detach/consume the buffer it's given in some
     // implementations — pass a fresh copy so callers that hold onto
     // `arrayBuffer` are never surprised.
-    decoded = await audioContext.decodeAudioData(arrayBuffer.slice(0));
+    const decoded = await audioContext.decodeAudioData(arrayBuffer.slice(0));
+    const durationSec = decoded.duration;
+    const mono = downmixToMono(decoded);
+    const samples = await resampleTo16k(mono, decoded.sampleRate);
+    return { samples, sampleRate: AUDIO_MONO_SAMPLE_RATE, durationSec };
   } finally {
     await audioContext.close().catch(() => {});
   }
+}
 
-  const durationSec = decoded.duration;
-  const mono = downmixToMono(decoded);
-  const samples = await resampleTo16k(mono, decoded.sampleRate);
-
-  return { samples, sampleRate: AUDIO_MONO_SAMPLE_RATE, durationSec };
+function monoSampleBounds(
+  samples: Float32Array,
+  sampleRate: number,
+  startSec: number,
+  endSec: number,
+): { startSample: number; endSample: number } {
+  const total = samples.length;
+  const startSample = Math.max(0, Math.min(total, Math.round(startSec * sampleRate)));
+  const endSample = Math.max(startSample, Math.min(total, Math.round(endSec * sampleRate)));
+  return { startSample, endSample };
 }
 
 /** Extracts [startSec, endSec) from decoded mono samples, clamped to the buffer's bounds. */
@@ -122,8 +136,22 @@ export function sliceMonoSamples(
   startSec: number,
   endSec: number,
 ): Float32Array<ArrayBuffer> {
-  const total = samples.length;
-  const startSample = Math.max(0, Math.min(total, Math.round(startSec * sampleRate)));
-  const endSample = Math.max(startSample, Math.min(total, Math.round(endSec * sampleRate)));
+  const { startSample, endSample } = monoSampleBounds(samples, sampleRate, startSec, endSec);
   return samples.slice(startSample, endSample);
+}
+
+/**
+ * Returns a view of [startSec, endSec) without allocating a second PCM copy.
+ * Callers that only read the range (WAV encode at speed factor 1) should use
+ * this instead of sliceMonoSamples so concurrent encoders do not each clone
+ * a full chunk while the recording buffer is still live.
+ */
+export function viewMonoSamples(
+  samples: Float32Array,
+  sampleRate: number,
+  startSec: number,
+  endSec: number,
+): Float32Array {
+  const { startSample, endSample } = monoSampleBounds(samples, sampleRate, startSec, endSec);
+  return samples.subarray(startSample, endSample);
 }

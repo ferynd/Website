@@ -102,7 +102,7 @@ export interface TranscriberSettings {
   geminiReferenceClips: boolean; // false (experimental)
   showRawOutput: boolean; // true
   showCleanedOutput: boolean; // true
-  suppressionEnabled: boolean; // true
+  suppressionEnabled: boolean; // false — preservation-safe default; opt in to reviewable artifact removal
   suppressionSensitivity: 'conservative' | 'aggressive'; // 'conservative'
   mergeTurnsEnabled: boolean; // true
   mergeGapSeconds: number; // 2.5
@@ -126,8 +126,8 @@ export interface TranscriberSettings {
   debugMode: 'on-failure' | 'always'; // 'on-failure'
   /** Auto-optimize & chunk long/large OpenAI recordings client-side (silence removal + optional speed-up + chunking under both OpenAI caps) instead of the plain single-request upload. Gemini is unaffected. */
   openaiPreprocessing: boolean; // true
-  /** Remove real silence from the recording before chunking (only meaningful when openaiPreprocessing is on). */
-  openaiSilenceRemoval: boolean; // true
+  /** Remove real silence from the recording before chunking (only meaningful when openaiPreprocessing is on). Default off so long-file processing stays source-preserving. */
+  openaiSilenceRemoval: boolean; // false
   /** Playback-rate speed-up applied to the whole recording before chunking — raises pitch slightly; set to 1.0 if accuracy suffers. */
   openaiSpeedFactor: number; // 1.2
   /** How many preprocessed-chunk transcription requests run in flight at once on the OpenAI chunked path (integer; 1 = sequential). */
@@ -147,7 +147,7 @@ export const DEFAULT_TRANSCRIBER_SETTINGS: TranscriberSettings = {
   geminiReferenceClips: false,
   showRawOutput: true,
   showCleanedOutput: true,
-  suppressionEnabled: true,
+  suppressionEnabled: false,
   suppressionSensitivity: 'conservative',
   mergeTurnsEnabled: true,
   mergeGapSeconds: 2.5,
@@ -165,7 +165,7 @@ export const DEFAULT_TRANSCRIBER_SETTINGS: TranscriberSettings = {
   showQualityDetails: false,
   debugMode: 'on-failure',
   openaiPreprocessing: true,
-  openaiSilenceRemoval: true,
+  openaiSilenceRemoval: false,
   openaiSpeedFactor: OPENAI_SPEED_FACTOR_DEFAULT,
   openaiParallelChunks: OPENAI_PARALLEL_CHUNK_REQUESTS,
   cleanupParallelChunks: CLEANUP_PARALLEL_CHUNK_REQUESTS,

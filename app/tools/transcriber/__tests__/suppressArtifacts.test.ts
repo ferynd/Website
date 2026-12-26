@@ -15,7 +15,7 @@ describe('suppressArtifacts', () => {
     expect(segments).toHaveLength(1);
     expect(segments[0].text).toContain('talk about this later');
     expect(report.removed).toHaveLength(1);
-    expect(report.removed[0]).toEqual({ phrase: 'hold on', count: 6, timeRange: [0, 100] });
+    expect(report.removed[0]).toEqual({ phrase: 'hold on', count: 6, timeRange: [0, 100], speaker: 'unknown' });
     expect(report.boundaryTimes).toEqual([0, 20, 40, 60, 80, 100]);
   });
 
@@ -47,7 +47,7 @@ describe('suppressArtifacts', () => {
     const fillers = [0, 30, 60, 90].map((t) => seg(t, 'Unknown', 'Hold on.'));
     const { segments, report } = suppressArtifacts(fillers, 'aggressive');
     expect(segments).toHaveLength(0);
-    expect(report.removed).toEqual([{ phrase: 'hold on', count: 4, timeRange: [0, 90] }]);
+    expect(report.removed).toEqual([{ phrase: 'hold on', count: 4, timeRange: [0, 90], speaker: 'unknown' }]);
   });
 
   it('never removes segments with 4 or more normalized words, no matter how often repeated', () => {
@@ -71,7 +71,7 @@ describe('suppressArtifacts', () => {
   it('returns an empty result for empty input', () => {
     const { segments, report } = suppressArtifacts([], 'conservative');
     expect(segments).toEqual([]);
-    expect(report).toEqual({ removed: [], boundaryTimes: [] });
+    expect(report).toEqual({ removed: [], boundaryTimes: [], candidates: [], removedSegments: [] });
   });
 
   it('report shape: removed entries have phrase/count/timeRange, boundaryTimes is sorted ascending', () => {
@@ -82,5 +82,42 @@ describe('suppressArtifacts', () => {
     expect(report.removed[0]).toHaveProperty('timeRange');
     expect(report.boundaryTimes).toEqual([...report.boundaryTimes].sort((a, b) => a - b));
     expect(report.boundaryTimes).toEqual([0, 20, 40, 60, 80, 100]);
+  });
+
+  it('never removes repeated conflict or repair phrases solely because they repeat regularly', () => {
+    const phrases = ["I'm sorry.", 'I love you.', 'Please stop.', "I don't know.", 'Okay.'];
+    for (const phrase of phrases) {
+      const repeats = [0, 20, 40, 60, 80, 100].map((t, i) => seg(t, i % 2 === 0 ? 'Kait' : 'James', phrase));
+      const { segments, report } = suppressArtifacts(repeats, 'aggressive');
+      expect(segments).toHaveLength(6);
+      expect(report.removed).toHaveLength(0);
+    }
+  });
+
+  it('does not collapse the same short phrase across alternating speakers into one removable group', () => {
+    const mixed = [0, 20, 40, 60, 80, 100].map((t, i) => seg(t, i % 2 === 0 ? 'Kait' : 'James', 'Thank you.'));
+    const { segments, report } = suppressArtifacts(mixed, 'conservative');
+    expect(segments).toHaveLength(6);
+    expect(report.removed).toHaveLength(0);
+  });
+
+  it('keeps a mechanical non-allowlist repeat as a reviewable candidate instead of deleting it', () => {
+    const repeats = [0, 20, 40, 60, 80, 100].map((t) => seg(t, 'Kait', 'Right then.'));
+    const { segments, report } = suppressArtifacts(repeats, 'conservative');
+    expect(segments).toHaveLength(6);
+    expect(report.removed).toHaveLength(0);
+    expect(report.candidates).toEqual([
+      { phrase: 'right then', count: 6, timeRange: [0, 100], speaker: 'kait' },
+    ]);
+  });
+
+  it('can restore removed allowlisted artifacts without rerunning ASR', async () => {
+    const { restoreSuppressedSegments } = await import('../lib/suppressArtifacts');
+    const fillers = [0, 20, 40, 60, 80, 100].map((t) => seg(t, 'Unknown', 'Hold on.'));
+    const real = [seg(5, 'Kait', 'I really think we should talk about this later tonight.')];
+    const suppressed = suppressArtifacts([...fillers, ...real], 'conservative');
+    const restored = restoreSuppressedSegments(suppressed.segments, suppressed.report.removedSegments ?? []);
+    expect(restored).toHaveLength(7);
+    expect(restored.filter((s) => s.text === 'Hold on.')).toHaveLength(6);
   });
 });

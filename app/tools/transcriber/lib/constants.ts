@@ -8,7 +8,7 @@ import type { GeminiModelId } from '@/app/lib/aiModels';
  * every stage cache key and the debug manifest so results produced by an
  * older pipeline are never reused by a newer one. Bump on any change to
  * segment provenance, stage ordering, or patch semantics. */
-export const PIPELINE_SCHEMA_VERSION = 2;
+export const PIPELINE_SCHEMA_VERSION = 3;
 
 /** Version of the deterministic speaker mapping + reconciliation algorithm
  * (lib/mapSpeakerLabels.ts + lib/reconcileSpeakers.ts) — recorded in the
@@ -138,8 +138,15 @@ export const OPENAI_CHUNK_OVERLAP_SECONDS = 10;
 /** Frame size used to measure per-frame loudness when detecting removable
  * silence (lib/preprocessAudioPlan.ts's detectKeptIntervals). */
 export const SILENCE_FRAME_SECONDS = 0.02;
-/** Below this mean loudness (dBFS), a frame is classified as silent. */
+/** Absolute floor: a frame at or above this loudness is never treated as
+ * removable silence, even when a fixed historical threshold would have
+ * dropped it. Quiet speech at typical phone-mic gains sits above this. */
 export const SILENCE_DBFS_THRESHOLD = -45;
+export const QUIET_SPEECH_KEEP_DBFS = -58;
+/** How far above the estimated noise floor a frame must sit to count as speech. */
+export const SPEECH_ABOVE_NOISE_DB = 8;
+/** Hysteresis: once speech is detected, stay in speech until the frame falls this far toward the noise floor. */
+export const SPEECH_HYSTERESIS_DB = 4;
 /** A run of consecutive silent frames must span at least this long before
  * it's considered for removal at all — short pauses are always kept
  * untouched. */
@@ -271,8 +278,8 @@ export const MAX_SPEAKER_CLIPS = 4;
  * the gemini/window route. */
 export const MAX_GEMINI_REFERENCE_CLIPS = 4;
 export const MAX_GEMINI_REFERENCE_TOTAL_BYTES = 5 * 1024 * 1024;
-export const DEFAULT_CONTEXT_NOTES =
-  'There are two speakers. Kait is female and speaks more slowly. James is male and speaks more quickly. Kait is the first person speaking.';
+/** Neutral default: a new run never inherits person-specific speaker assumptions. */
+export const DEFAULT_CONTEXT_NOTES = '';
 
 /** Accepted upload extensions, widened beyond .m4a for coherence with the
  * "convert to MP3/WAV/AAC" error-recovery guidance (see lib/classifyError.ts). */

@@ -63,6 +63,31 @@ describe('detectKeptIntervals', () => {
   it('returns [] for empty input', () => {
     expect(detectKeptIntervals(new Float32Array(0), SAMPLE_RATE)).toEqual([]);
   });
+
+  it('still removes a long true-silence gap between louder speech', () => {
+    const samples = concat(
+      constantSamples(2, SPEECH_AMPLITUDE),
+      constantSamples(3, SILENCE_AMPLITUDE),
+      constantSamples(2, SPEECH_AMPLITUDE),
+    );
+    const kept = detectKeptIntervals(samples, SAMPLE_RATE);
+    expect(kept.length).toBe(2);
+    expect(kept[0].end).toBeLessThan(kept[1].start);
+  });
+
+  it('never removes quiet speech at multiple gains as silence', () => {
+    const gainsDb = [-35, -45, -50, -55];
+    for (const db of gainsDb) {
+      const amplitude = 10 ** (db / 20);
+      const samples = concat(
+        constantSamples(2, SPEECH_AMPLITUDE),
+        constantSamples(2, amplitude),
+        constantSamples(2, SPEECH_AMPLITUDE),
+      );
+      const kept = detectKeptIntervals(samples, SAMPLE_RATE);
+      expect(kept).toEqual([{ start: 0, end: 6 }]);
+    }
+  });
 });
 
 describe('buildKeptTimeline', () => {

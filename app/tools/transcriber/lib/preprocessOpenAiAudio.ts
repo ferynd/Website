@@ -22,15 +22,14 @@
 // speed-up is applied PER CHUNK SLICE inside the encoding loop — the full
 // sped-up recording is never materialized as one buffer (which would put
 // the trimmed buffer, an OfflineAudioContext copy of it, and the rendered
-// result alive simultaneously) — so the steady peak is the silence-trimmed
+// result alive simultaneously) — so the steady peak is the kept-sample
 // buffer plus one ~13-minute chunk's worth of transient render buffers.
-// The one memory cost this module does NOT avoid: `chunkFiles` (all of
-// them) are returned together per this module's contract
-// (`PreprocessedOpenAiAudio.chunkFiles: File[]`), so the full set of
-// encoded PCM16 WAV chunks — half the size of the float32 samples they
-// were sliced from (16-bit vs. 32-bit) — is held at once before the caller
-// starts uploading; this is the result's "at rest" size, not an extra
-// transient peak.
+// When silence removal is off, concatenation reuses the decode buffer
+// instead of allocating a second full-duration copy.
+// Encoded chunks are produced on demand (`encodeChunk`) so the caller can
+// upload and drop each WAV instead of retaining the full set. Peak encoded
+// retention is therefore bounded by in-flight uploads, not by recording
+// duration.
 
 import { encodeWavPcm16 } from './clipAnalysis';
 import {
@@ -39,7 +38,8 @@ import {
   OPENAI_CHUNK_OVERLAP_SECONDS,
   WAV_PCM16_MONO_16K_BYTES_PER_SECOND,
 } from './constants';
-import { decodeToMono16k, sliceMonoSamples } from './decodeAudioMono16k';
+import { decodeToMono16k, viewMonoSamples } from './decodeAudioMono16k';
+import { concatenateKeptSamples } from './keptSamples';
 import {
   buildKeptTimeline,
   createChunkTimeMapper,
@@ -62,10 +62,13 @@ export interface PreprocessReport {
   speedFactor: number;
   finalDurationSec: number;
   chunkCount: number;
+  removedIntervals: { start: number; end: number }[];
 }
 
 export interface PreprocessedOpenAiAudio {
-  chunkFiles: File[];
+  chunkCount: number;
+  /** Encodes one planned chunk. Callers should drop the File after upload so peak memory stays bounded. */
+  encodeChunk: (index: number) => Promise<File>;
   /** Maps (chunkIndex, secondsIntoThatChunk) back to ORIGINAL-recording seconds. `bias` resolves seam-exact times — see preprocessAudioPlan.ts's TimeBias. */
   mapTime: (chunkIndex: number, tSec: number, bias?: TimeBias) => number;
   /** Per-chunk core offset inside that chunk's own encoded audio (final-time
@@ -82,17 +85,17 @@ export interface PreprocessedOpenAiAudio {
  * memory note in the header) and once per speaker reference clip. A
  * speedFactor <= 1 returns the input unchanged. */
 async function applySpeedFactor(
-  samples: Float32Array<ArrayBuffer>,
+  samples: Float32Array,
   sampleRate: number,
   speedFactor: number,
-): Promise<Float32Array<ArrayBuffer>> {
+): Promise<Float32Array> {
   if (speedFactor <= 1) return samples;
 
   const targetLength = Math.max(1, Math.ceil(samples.length / speedFactor));
   const offlineCtx = new OfflineAudioContext(1, targetLength, sampleRate);
 
   const sourceBuffer = offlineCtx.createBuffer(1, samples.length, sampleRate);
-  sourceBuffer.copyToChannel(samples, 0);
+  sourceBuffer.copyToChannel(samples as Float32Array<ArrayBuffer>, 0);
 
   const source = offlineCtx.createBufferSource();
   source.buffer = sourceBuffer;
@@ -102,23 +105,6 @@ async function applySpeedFactor(
 
   const rendered = await offlineCtx.startRendering();
   return rendered.getChannelData(0).slice();
-}
-
-/** Concatenates the samples covered by `intervals` (original-time seconds) out of `samples` into one contiguous Float32Array. */
-function concatenateKeptSamples(
-  samples: Float32Array<ArrayBuffer>,
-  sampleRate: number,
-  intervals: KeptInterval[],
-): Float32Array<ArrayBuffer> {
-  const totalLength = intervals.reduce((sum, iv) => sum + Math.max(0, Math.round((iv.end - iv.start) * sampleRate)), 0);
-  const out = new Float32Array(totalLength) as Float32Array<ArrayBuffer>;
-  let offset = 0;
-  for (const iv of intervals) {
-    const slice = sliceMonoSamples(samples, sampleRate, iv.start, iv.end);
-    out.set(slice, offset);
-    offset += slice.length;
-  }
-  return out;
 }
 
 interface DecodedAndConcatenated {
@@ -134,12 +120,11 @@ interface DecodedAndConcatenated {
  * them into one buffer — isolated into its own function so that the raw
  * decoded buffer (`decodeToMono16k`'s `DecodedMonoAudio`, potentially
  * hundreds of MB for a multi-hour recording) is only ever referenced by this
- * function's own local `decoded` binding. Once this returns, that binding
- * (and the array it points to) is unreachable from the caller — nothing
- * further down preprocessForOpenAi holds a reference to it — so it's
- * eligible for GC well before the speed-up render below allocates its own
- * same-order-of-magnitude buffer, rather than staying alive across that
- * await just because it's in an enclosing scope.
+ * function's own local `decoded` binding. When silence was actually removed,
+ * concatenation allocates a new kept-sample buffer and the decode can be
+ * GC'd after return. When the kept intervals cover the whole recording, the
+ * returned buffer is the decode itself, so no second full-duration copy is
+ * allocated.
  */
 async function decodeAndConcatenate(file: File, silenceRemoval: boolean): Promise<DecodedAndConcatenated> {
   const decoded = await decodeToMono16k(file);
@@ -147,6 +132,8 @@ async function decodeAndConcatenate(file: File, silenceRemoval: boolean): Promis
     ? detectKeptIntervals(decoded.samples, decoded.sampleRate)
     : [{ start: 0, end: decoded.durationSec }];
   const keptDurationSec = intervals.reduce((sum, iv) => sum + Math.max(0, iv.end - iv.start), 0);
+  // Silence removal off keeps the whole recording: reuse the decode buffer
+  // instead of allocating a concatenated copy plus per-interval slice clones.
   const concatenated = concatenateKeptSamples(decoded.samples, decoded.sampleRate, intervals);
   return { concatenated, sampleRate: decoded.sampleRate, originalDurationSec: decoded.durationSec, keptDurationSec, intervals };
 }
@@ -186,22 +173,34 @@ export async function preprocessForOpenAi(
   // Each chunk's FINAL-time bounds correspond to processed-time bounds
   // multiplied by speedFactor — slice that processed-time range (including
   // the leading overlap, from encodeStart) out of the trimmed buffer and
-  // speed up just the slice, one chunk at a time (sequentially, so only one
-  // render's buffers are alive at once), instead of ever rendering the whole
-  // sped-up recording as a single buffer.
-  const chunkFiles: File[] = [];
-  for (let i = 0; i < chunks.length; i++) {
-    const chunk = chunks[i];
-    const slice = sliceMonoSamples(concatenated, sampleRate, chunk.encodeStart * speedFactor, chunk.finalEnd * speedFactor);
+  // speed up just the slice. Encoding is on demand so the caller can upload
+  // and release each File instead of holding every chunk at once.
+  const encodeChunk = async (index: number): Promise<File> => {
+    const chunk = chunks[index];
+    if (!chunk) throw new Error(`No planned chunk at index ${index}.`);
+    // View the chunk instead of slice()-copying it. At the default speed
+    // factor of 1, concurrent encoders then share the recording buffer and
+    // only allocate the WAV output already counted by the memory preflight.
+    const slice = viewMonoSamples(concatenated, sampleRate, chunk.encodeStart * speedFactor, chunk.finalEnd * speedFactor);
     const sped = await applySpeedFactor(slice, sampleRate, speedFactor);
     const wavBuffer = encodeWavPcm16(sped, sampleRate);
-    chunkFiles.push(new File([wavBuffer], `${file.name}.chunk-${i + 1}.wav`, { type: 'audio/wav' }));
-  }
+    return new File([wavBuffer], `${file.name}.chunk-${index + 1}.wav`, { type: 'audio/wav' });
+  };
 
   const mapTime = createChunkTimeMapper(chunks, timeline, speedFactor);
+  const removedIntervals: { start: number; end: number }[] = [];
+  if (silenceRemoval) {
+    let cursor = 0;
+    for (const interval of intervals) {
+      if (interval.start > cursor) removedIntervals.push({ start: cursor, end: interval.start });
+      cursor = Math.max(cursor, interval.end);
+    }
+    if (cursor < originalDurationSec) removedIntervals.push({ start: cursor, end: originalDurationSec });
+  }
 
   return {
-    chunkFiles,
+    chunkCount: chunks.length,
+    encodeChunk,
     mapTime,
     coreOffsets: chunks.map((chunk) => chunk.finalStart - chunk.encodeStart),
     report: {
@@ -210,7 +209,8 @@ export async function preprocessForOpenAi(
       silenceRemovedSec: Math.max(0, originalDurationSec - keptDurationSec),
       speedFactor,
       finalDurationSec: timeline.processedDurationSec / speedFactor,
-      chunkCount: chunkFiles.length,
+      chunkCount: chunks.length,
+      removedIntervals,
     },
   };
 }
