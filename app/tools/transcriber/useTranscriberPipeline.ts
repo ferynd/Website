@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { auth } from './lib/firebase';
+import { probeAudioChannelCount } from './lib/audioChannels';
 import { probeAudioDuration } from './lib/audioDuration';
 import {
   aggregateClassifications,
@@ -72,7 +73,7 @@ import { analyzeSpeakerQuality, buildQualityWarning, type SpeakerQualityReport }
 import { applySpeakerRepairPatches, buildRepairBatches } from './lib/speakerRepair';
 import { stitchChunkResults, type ChunkResult } from './lib/stitchTranscript';
 import { suppressArtifacts } from './lib/suppressArtifacts';
-import { preflightDecodedMemory } from './lib/decodedMemory';
+import { preflightDecodedMemory, UNKNOWN_DECODE_CHANNEL_COUNT } from './lib/decodedMemory';
 import { buildMemoryRefusalAttemptError, normalizeAttemptError } from './lib/attemptError';
 import {
   canRestoreSuppressedIntoCleaned,
@@ -796,8 +797,10 @@ export function useTranscriberPipeline() {
               if (durationSec === null) {
                 throw buildDurationUnknownError(file, model);
               }
+              const geminiChannels = (await probeAudioChannelCount(file)) ?? UNKNOWN_DECODE_CHANNEL_COUNT;
               const geminiMemory = preflightDecodedMemory({
                 durationSec,
+                channelCount: geminiChannels,
                 parallelEncodedSlots: 1,
               });
               if (!geminiMemory.ok && durationSec > GEMINI_SINGLE_CALL_MAX_SECONDS) {
@@ -882,8 +885,10 @@ export function useTranscriberPipeline() {
               // Gemini where an unknown duration is fatal to the attempt.
               const openAiDurationSec = settings.openaiPreprocessing ? await probeAudioDuration(file) : null;
               if (settings.openaiPreprocessing && openAiDurationSec !== null) {
+                const openAiChannels = (await probeAudioChannelCount(file)) ?? UNKNOWN_DECODE_CHANNEL_COUNT;
                 const openAiMemory = preflightDecodedMemory({
                   durationSec: openAiDurationSec,
+                  channelCount: openAiChannels,
                   silenceRemoval: settings.openaiSilenceRemoval,
                   parallelEncodedSlots: settings.openaiParallelChunks,
                 });

@@ -17,8 +17,18 @@ export const MAX_DECODED_PEAK_BYTES = 768 * 1024 * 1024;
 /** One OpenAI chunk is capped near 20 MB of PCM16 WAV; used as the live encode slot size. */
 const OPENAI_CHUNK_ENCODE_SLOT_BYTES = 20 * 1024 * 1024;
 
+/** When a header probe cannot name the channel count, budget as stereo. */
+export const UNKNOWN_DECODE_CHANNEL_COUNT = 2;
+
 export interface DecodedMemoryEstimateInput {
   durationSec: number;
+  /**
+   * Source channel count. Decode keeps every channel until downmix, so a
+   * stereo file holds two full-duration PCM buffers plus the mono output.
+   * Omitted values stay mono so the documented 3-hour phone-recording path
+   * remains the default estimate.
+   */
+  channelCount?: number;
   /**
    * When true, silence removal may allocate a concatenated kept-sample copy
    * beside the decode. The default path (silence removal off) reuses the
@@ -31,7 +41,9 @@ export interface DecodedMemoryEstimateInput {
 
 export interface DecodedMemoryEstimate {
   durationSec: number;
+  channelCount: number;
   decodedFloat32Bytes: number;
+  downmixCopyBytes: number;
   concatenatedCopyBytes: number;
   encodedSlotBytes: number;
   peakBytes: number;
@@ -45,29 +57,46 @@ function finiteDuration(durationSec: number): number {
   return Number.isFinite(durationSec) && durationSec > 0 ? durationSec : 0;
 }
 
+function finiteChannelCount(channelCount: number | undefined): number {
+  if (!Number.isFinite(channelCount) || channelCount === undefined) return 1;
+  return Math.max(1, Math.min(32, Math.floor(channelCount)));
+}
+
 /**
- * Estimates peak client memory for a full-file mono 16 kHz decode plus the
+ * Estimates peak client memory for a full-file 16 kHz decode plus the
  * live encoded chunk/window slots. The estimate is intentionally conservative
- * (decode buffer + optional concatenated copy + parallel WAV slots) so a
- * refusal happens before provider spend.
+ * (decode buffers + optional downmix/concatenated copies + parallel WAV slots)
+ * so a refusal happens before provider spend.
  *
- * Silence removal off reuses the decode buffer (no concatenation copy).
+ * Mono decode reuses the channel buffer. Multichannel decode keeps every
+ * AudioBuffer channel live while downmix allocates a full-duration mono copy.
+ * Silence removal off reuses the mono decode buffer (no concatenation copy).
  * Silence removal on still holds the decode and a concatenated kept-sample
  * buffer at the same time, so that extra full-duration copy is counted.
  */
 export function estimateDecodedPeakMemory(input: DecodedMemoryEstimateInput): DecodedMemoryEstimate {
   const durationSec = finiteDuration(input.durationSec);
-  const decodedFloat32Bytes = Math.ceil(durationSec * AUDIO_MONO_SAMPLE_RATE * 4);
-  const concatenatedCopyBytes = input.silenceRemoval ? decodedFloat32Bytes : 0;
+  const channelCount = finiteChannelCount(input.channelCount);
+  const monoFloat32Bytes = Math.ceil(durationSec * AUDIO_MONO_SAMPLE_RATE * 4);
+  const decodedFloat32Bytes = monoFloat32Bytes * channelCount;
+  const downmixCopyBytes = channelCount > 1 ? monoFloat32Bytes : 0;
+  const concatenatedCopyBytes = input.silenceRemoval ? monoFloat32Bytes : 0;
   const slots = Math.max(1, Math.floor(input.parallelEncodedSlots ?? OPENAI_PARALLEL_CHUNK_REQUESTS));
   const encodedSlotBytes = slots * OPENAI_CHUNK_ENCODE_SLOT_BYTES;
-  // Steady peak is the decoded float32 buffer, an optional silence-trimmed copy,
-  // and the in-flight encoded WAV slots. decodeToMono16k reuses the mono
-  // channel buffer instead of slice()-copying it, and silence-removal-off
-  // concatenation reuses that same decode buffer. The source ArrayBuffer is
-  // released after decode and is not counted as a second full-duration copy.
-  const peakBytes = decodedFloat32Bytes + concatenatedCopyBytes + encodedSlotBytes;
-  return { durationSec, decodedFloat32Bytes, concatenatedCopyBytes, encodedSlotBytes, peakBytes };
+  // Steady peak is the decoded float32 channels, an optional downmix copy,
+  // an optional silence-trimmed copy, and the in-flight encoded WAV slots.
+  // decodeToMono16k reuses a mono channel buffer instead of slice()-copying
+  // it, and silence-removal-off concatenation reuses that same decode buffer.
+  const peakBytes = decodedFloat32Bytes + downmixCopyBytes + concatenatedCopyBytes + encodedSlotBytes;
+  return {
+    durationSec,
+    channelCount,
+    decodedFloat32Bytes,
+    downmixCopyBytes,
+    concatenatedCopyBytes,
+    encodedSlotBytes,
+    peakBytes,
+  };
 }
 
 /**

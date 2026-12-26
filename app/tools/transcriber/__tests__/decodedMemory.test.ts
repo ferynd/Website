@@ -18,6 +18,23 @@ describe('decoded memory preflight', () => {
     // float32 copy (~659 MiB) plus encoded slots, under the 768 MiB budget.
     expect(threeHour.decodedFloat32Bytes).toBe(MAX_DECODE_DURATION_SECONDS * 16000 * 4);
     expect(threeHour.concatenatedCopyBytes).toBe(0);
+    expect(threeHour.downmixCopyBytes).toBe(0);
+  });
+
+  it('counts stereo decode channels plus the mono downmix copy', () => {
+    const stereo = estimateDecodedPeakMemory({
+      durationSec: MAX_DECODE_DURATION_SECONDS,
+      channelCount: 2,
+    });
+    expect(stereo.decodedFloat32Bytes).toBe(MAX_DECODE_DURATION_SECONDS * 16000 * 4 * 2);
+    expect(stereo.downmixCopyBytes).toBe(MAX_DECODE_DURATION_SECONDS * 16000 * 4);
+    expect(stereo.peakBytes).toBeGreaterThan(MAX_DECODED_PEAK_BYTES);
+    const refused = preflightDecodedMemory({
+      durationSec: MAX_DECODE_DURATION_SECONDS,
+      channelCount: 2,
+    });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.reason).toMatch(/browser-memory budget/);
   });
 
   it('refuses a recording longer than the documented duration cap before decode', () => {
