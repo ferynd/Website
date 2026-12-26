@@ -54,6 +54,12 @@ To keep one source of truth, do not duplicate or partially copy rules in docs; r
 - Store only what is necessary for features (e.g., trip participants/emails, expenses, payments). 
 - If you add analytics or additional PII, document the fields and update this SECURITY.md.
 
+## Observability and readiness (AR-20)
+- Production diagnostics use a privacy-safe event taxonomy: operation, stage, status, duration bucket, release SHA, and coarse error category. Transcript text, notes, conflict content, recipe data, auth tokens, booking details, and raw provider bodies are rejected by tests.
+- `GET /api/ready` reports only readiness and the public release SHA. It does not return secrets, environment values, or provider keys.
+- Error boundaries show the release id and a recovery action. They do not render stack traces or user content.
+- Alerts are GitHub Actions workflow failures for deploy smoke and public route failure rate. No third-party telemetry vendor is configured.
+
 ## Browser test emulators (AR-18)
 Authenticated Playwright jobs use the Firebase Auth and Firestore emulators with synthetic `@example.com` personas and the already-public admin email fixture. Emulator wiring activates only when a test build sets `NEXT_PUBLIC_FIREBASE_EMULATORS=1` and the page is served from loopback. Production builds omit that flag. These tests do not query or write production Firebase. Failure traces are redacted before upload, including nested JSON bodies and HAR name/value cookie or form records; uninspectable entries fail closed and skip the artifact upload.
 

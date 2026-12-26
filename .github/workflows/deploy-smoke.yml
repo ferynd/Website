@@ -32,6 +32,24 @@ jobs:
         with:
           node-version-file: .nvmrc
       - name: Check public deployment without provider calls
+        id: smoke
         env:
           SMOKE_TARGET: ${{ inputs.target || 'production' }}
-        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ci/http-smoke.mjs --profile deployed --target "$SMOKE_TARGET"
+          SMOKE_EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set +e
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ci/http-smoke.mjs --profile deployed --target "$SMOKE_TARGET" > smoke.log 2>&1
+          code=$?
+          cat smoke.log
+          if grep -q '^ALERT route-failure-rate$' smoke.log; then
+            echo "route_failure=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "route_failure=false" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$code"
+      - name: Signal smoke-failure alert
+        if: failure()
+        run: echo "::error title=smoke-failure::deploy-smoke failed for ${{ inputs.target || 'production' }}"
+      - name: Signal route-failure-rate alert
+        if: failure() && steps.smoke.outputs.route_failure == 'true'
+        run: echo "::error title=route-failure-rate::public route probes exceeded the zero-failure threshold; see ROUTE_FAILURE_RATE in the smoke log"

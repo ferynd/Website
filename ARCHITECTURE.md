@@ -10,7 +10,10 @@
 ```
 app/
   layout.tsx         # Sets HTML, theme, global font
+  error.tsx          # Route error boundary with release id and recovery action
+  global-error.tsx   # Root error boundary with release id and recovery action
   loading.tsx        # Fullscreen animated progress bar during route transitions
+  api/ready/route.ts # Readiness probe: ready flag and release SHA only
   page.tsx           # Home hub with cards for Games, Tools, Trips
   games/page.tsx     # Catalogue derived from app/lib/productManifest.ts
   tools/page.tsx     # Catalogue derived from app/lib/productManifest.ts
@@ -177,6 +180,9 @@ Authority is enforced by Firestore Security Rules (see SECURITY.md).
 - **next.config.ts:** default (no custom server handlers)
 - **tsconfig/eslint:** standard Next.js base with TypeScript 5
 - **Tests:** Root and CalorieTracker both run Vitest 4. Targeted coverage thresholds and the risk-to-suite matrix come from `.github/ci/contract.json`; see `docs/ci.md`.
+
+## Release identity and observability (F-152, AR-20)
+The non-secret environment registry is [`docs/environments.md`](docs/environments.md). Builds inject the commit SHA from Workers Builds (`WORKERS_CI_COMMIT_SHA`) or a local fallback. `GET /api/ready` and the `X-Release-SHA` header expose that identifier. Privacy-safe events may contain only operation, stage, status, duration bucket, release SHA, and a coarse error category; see [`docs/observability.md`](docs/observability.md).
 
 ## Browser and emulator tests (AR-18)
 Playwright desktop and mobile projects live under `tests/browser/`. Public suites cover selected catalogue and static routes. Authenticated and concurrency suites talk only to the Firebase Auth/Firestore emulators on loopback with demo project `demo-website-browser-test`. Isolation checks wait for confirmed sign-in and a completed recipe or trip list load before asserting that another user's documents are absent. Failure traces are redacted before upload, including nested JSON bodies and HAR name/value cookie or form records. Production builds leave `NEXT_PUBLIC_FIREBASE_EMULATORS` unset, so client tools keep using the live Firebase project identifiers.

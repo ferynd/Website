@@ -54,7 +54,7 @@ Contracts: [overview](nutrition/README.md), [workflow](nutrition/workflow.md), [
 
 As of 2026-12-25. Verify heads before relying on this section.
 
-Main is `772f438` (PR #274, AR-18 browser, authenticated, and concurrency harness). AR-18 and AR-15 are archived. AR-19 Vitest 4 consolidation, targeted coverage, and the generated risk-to-suite matrix is the active Wave 1 item. Catalog remains 597.
+Main is `e8670b0` (PR #275, AR-19 Vitest 4 consolidation and targeted coverage). AR-19 is archived. This branch implements F-152 release identity and AR-20 privacy-safe observability. Catalog remains 597.
 
 V5 is done: the #79 live beta validation passed every flow in the isolated project `jlb-calorietracker-beta`. #79 is archived. #82 source work merged as PR #261 (`27222c3`) and is archived; its rules deploy stays gated. Production was never contacted, and all shipped write flags stay false.
 
@@ -62,7 +62,7 @@ The curated catalog stands at 597 profiles on main. Wave 1 imported 4 of 25. Wav
 
 Next, in rough order:
 
-1. AR-19 implementation PR: wait for CI, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot].
+1. AR-20 / F-152 implementation PR #276: wait for CI on the route-failure-rate alert fix, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot].
 2. #60 Part B: parked and approval-gated. ANSWER Q-011 said proceed with changes, not ready for production writes.
 3. Catalog pools: 147 remaining held items, plus pomegranate arils and extra virgin olive oil, and 217 unresolved items after the unresolved-220 pass. Eleven of those 217 are unpublished FNDDS proposals. The 123 branded manifest items need a non-USDA research track.
 4. #61 Part B stays approval-gated. #68 still needs James's approvals for production steps. #71 stays deferred. #82 rules deploy stays gated.
@@ -273,6 +273,9 @@ Append a row at each milestone (PR opened, review sent, review clean, merged). D
 | 2026-12-25 | AR-18 HAR name/value trace redaction | #274 | `3910f8a` | Codex P2 on `23fa664`: HAR `headers`/`cookies`/`postData.params` name/value records kept Cookie and refresh_token values, and the leftover-secret detector accepted them. Redaction now sanitizes those records plus queryString, formData, requestHeaders, cookie maps, and header tuples. Checks: lint, docs/contract, unit 2245, CalorieTracker 1269, rules 230, build, Playwright suites, smoke including Japan and CIFI 404. | Owner-requested Codex re-review at the new head and green CI. Stop before merge. Do not post `@codex review` from cursor[bot]. |
 | 2026-12-25 | AR-18 snake-case id_token trace redaction | #274 | `9336ebd` | Codex P2 on `7ee674c`: Firebase token-refresh bodies kept `id_token` because structured keys and token regexes only covered camelCase `idToken`. Redaction and the leftover-secret detector now cover `id_token` in JSON, escaped JSON, and form bodies. Checks: lint, docs/contract, unit 2247, CalorieTracker 1269, rules 230, build, Playwright suites, smoke including Japan and CIFI 404. | Owner-requested Codex re-review at the new head and green CI. Stop before merge. Do not post `@codex review` from cursor[bot]. |
 | 2026-12-25 | AR-18 browser harness merged; AR-19 started | this PR | this branch's head | PR #274 merged as `772f438` with 12 CI checks green. AR-18 and AR-15 archived. AR-19 upgrades root Vitest to 4.1.6, adds targeted coverage thresholds, and generates the risk-to-suite matrix from `contract.json`. | Codex review at the exact head and green CI. Stop before merge. Do not post `@codex review` from cursor[bot]. |
+| 2026-12-25 | AR-19 merged; AR-20 and F-152 started | this PR | this branch's head | PR #275 merged as `e8670b0` with 12 CI checks green and a clean Codex review on `2179133`. AR-19 archived. This branch records the environment registry and deployed SHA, then adds AR-20 error boundaries, event taxonomy, readiness, and smoke alerts. | Wait for CI, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. |
+| 2026-12-25 | AR-20 / F-152 PR opened | #276 | `84106be` | Pushed environment registry, deployed SHA surfacing, error boundaries, privacy-safe taxonomy, `/api/ready`, and smoke/route-failure-rate alerts. Local checks: lint, docs/contract, unit 2312, CalorieTracker 1269, api 44, build, local smoke. AR-01 stays `[p]` pending merge and live SHA confirmation. | Wait for CI, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. |
+| 2026-12-25 | AR-20 route-failure-rate alert gated | #276 | `ef96126` | Codex P2 on `84106be`: deploy-smoke emitted `route-failure-rate` on any job failure. The annotation now fires only when smoke printed `ALERT route-failure-rate`. Checks: lint, docs/contract, actionlint. | Wait for CI on the new head, then owner-requested Codex review. Stop before merge. Do not post `@codex review` from cursor[bot]. |
 
 ## Logins and setup
 
