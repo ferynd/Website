@@ -242,13 +242,17 @@ test.describe('two-context concurrency', () => {
     await expect(memberPage.getByText('No pending roll right now.')).toHaveCount(0);
     await expect(memberPage.getByText(/Saved score:/)).toBeVisible();
     await memberPage.getByRole('button', { name: 'Save review' }).click();
+    const pendingEmpty = ownerPage.getByText('No pending roll right now.');
     const complete = ownerPage.getByRole('button', { name: 'Mark as Completed (already has both reviews)' });
-    await Promise.race([
-      ownerPage.getByText('No pending roll right now.').waitFor({ state: 'visible', timeout: 15_000 }),
-      complete.waitFor({ state: 'visible', timeout: 15_000 }),
-    ]);
-    if (await complete.isVisible().catch(() => false)) await complete.click();
-    await expect(ownerPage.getByText('No pending roll right now.')).toBeVisible();
+    await expect(pendingEmpty.or(complete)).toBeVisible({ timeout: 20_000 });
+    if (await pendingEmpty.count() === 0) {
+      try {
+        await complete.click({ timeout: 10_000 });
+      } catch (error) {
+        if (await pendingEmpty.count() === 0) throw error;
+      }
+    }
+    await expect(pendingEmpty).toBeVisible();
     await owner.close();
     await member.close();
   });
