@@ -24,13 +24,10 @@
 // the trimmed buffer, an OfflineAudioContext copy of it, and the rendered
 // result alive simultaneously) — so the steady peak is the silence-trimmed
 // buffer plus one ~13-minute chunk's worth of transient render buffers.
-// The one memory cost this module does NOT avoid: `chunkFiles` (all of
-// them) are returned together per this module's contract
-// (`PreprocessedOpenAiAudio.chunkFiles: File[]`), so the full set of
-// encoded PCM16 WAV chunks — half the size of the float32 samples they
-// were sliced from (16-bit vs. 32-bit) — is held at once before the caller
-// starts uploading; this is the result's "at rest" size, not an extra
-// transient peak.
+// Encoded chunks are produced on demand (`encodeChunk`) so the caller can
+// upload and drop each WAV instead of retaining the full set. Peak encoded
+// retention is therefore bounded by in-flight uploads, not by recording
+// duration.
 
 import { encodeWavPcm16 } from './clipAnalysis';
 import {
@@ -62,10 +59,13 @@ export interface PreprocessReport {
   speedFactor: number;
   finalDurationSec: number;
   chunkCount: number;
+  removedIntervals: { start: number; end: number }[];
 }
 
 export interface PreprocessedOpenAiAudio {
-  chunkFiles: File[];
+  chunkCount: number;
+  /** Encodes one planned chunk. Callers should drop the File after upload so peak memory stays bounded. */
+  encodeChunk: (index: number) => Promise<File>;
   /** Maps (chunkIndex, secondsIntoThatChunk) back to ORIGINAL-recording seconds. `bias` resolves seam-exact times — see preprocessAudioPlan.ts's TimeBias. */
   mapTime: (chunkIndex: number, tSec: number, bias?: TimeBias) => number;
   /** Per-chunk core offset inside that chunk's own encoded audio (final-time
@@ -186,22 +186,31 @@ export async function preprocessForOpenAi(
   // Each chunk's FINAL-time bounds correspond to processed-time bounds
   // multiplied by speedFactor — slice that processed-time range (including
   // the leading overlap, from encodeStart) out of the trimmed buffer and
-  // speed up just the slice, one chunk at a time (sequentially, so only one
-  // render's buffers are alive at once), instead of ever rendering the whole
-  // sped-up recording as a single buffer.
-  const chunkFiles: File[] = [];
-  for (let i = 0; i < chunks.length; i++) {
-    const chunk = chunks[i];
+  // speed up just the slice. Encoding is on demand so the caller can upload
+  // and release each File instead of holding every chunk at once.
+  const encodeChunk = async (index: number): Promise<File> => {
+    const chunk = chunks[index];
+    if (!chunk) throw new Error(`No planned chunk at index ${index}.`);
     const slice = sliceMonoSamples(concatenated, sampleRate, chunk.encodeStart * speedFactor, chunk.finalEnd * speedFactor);
     const sped = await applySpeedFactor(slice, sampleRate, speedFactor);
     const wavBuffer = encodeWavPcm16(sped, sampleRate);
-    chunkFiles.push(new File([wavBuffer], `${file.name}.chunk-${i + 1}.wav`, { type: 'audio/wav' }));
-  }
+    return new File([wavBuffer], `${file.name}.chunk-${index + 1}.wav`, { type: 'audio/wav' });
+  };
 
   const mapTime = createChunkTimeMapper(chunks, timeline, speedFactor);
+  const removedIntervals: { start: number; end: number }[] = [];
+  if (silenceRemoval) {
+    let cursor = 0;
+    for (const interval of intervals) {
+      if (interval.start > cursor) removedIntervals.push({ start: cursor, end: interval.start });
+      cursor = Math.max(cursor, interval.end);
+    }
+    if (cursor < originalDurationSec) removedIntervals.push({ start: cursor, end: originalDurationSec });
+  }
 
   return {
-    chunkFiles,
+    chunkCount: chunks.length,
+    encodeChunk,
     mapTime,
     coreOffsets: chunks.map((chunk) => chunk.finalStart - chunk.encodeStart),
     report: {
@@ -210,7 +219,8 @@ export async function preprocessForOpenAi(
       silenceRemovedSec: Math.max(0, originalDurationSec - keptDurationSec),
       speedFactor,
       finalDurationSec: timeline.processedDurationSec / speedFactor,
-      chunkCount: chunkFiles.length,
+      chunkCount: chunks.length,
+      removedIntervals,
     },
   };
 }

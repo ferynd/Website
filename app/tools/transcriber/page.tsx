@@ -8,6 +8,7 @@ import Button from '@/components/Button';
 import AuthForm from '../trip-cost/components/AuthForm';
 import { auth, isAllowedUser } from './lib/firebase';
 import { DEFAULT_CONTEXT_NOTES } from './lib/constants';
+import { shouldProtectUnload, TAB_LOCAL_CACHE_NOTICE } from './lib/runRecovery';
 import { readTranscriberSettings, saveTranscriberSettings, type TranscriberSettings } from './lib/settings';
 import { useSpeakerProfiles } from './useSpeakerProfiles';
 import { useTranscriberPipeline } from './useTranscriberPipeline';
@@ -20,7 +21,8 @@ import RequirementsPanel from './components/RequirementsPanel';
 import SpeakerProfilesPanel from './components/SpeakerProfilesPanel';
 
 function TranscriberShell({ user }: { user: User }) {
-  const { state, run, retryWith, resume, completeWithRawOnly, reclassify, reset } = useTranscriberPipeline();
+  const { state, run, retryWith, resume, completeWithRawOnly, reclassify, reset, cancel, restoreSuppressed } =
+    useTranscriberPipeline();
   // Source of truth for speaker profile metadata + reference clips (Phase 4)
   // — SpeakerProfilesPanel renders it, and its speakerNames/speakerNotes/
   // getRunClips() feed every run below, replacing the old free-form
@@ -28,6 +30,7 @@ function TranscriberShell({ user }: { user: User }) {
   const sp = useSpeakerProfiles();
   const isRunning = !['idle', 'complete', 'failed'].includes(state.status);
   const [showSettings, setShowSettings] = useState(false);
+  const [downloaded, setDownloaded] = useState(false);
 
   // Single source-of-truth settings copy for this page (per the Phase 3
   // plan — UploadPanel/ProviderPicker read/write through it via props,
@@ -60,6 +63,7 @@ function TranscriberShell({ user }: { user: User }) {
   // and degrades gracefully (warning + debug event) if it rejects.
   const handleRun = useCallback(
     (opts: { file: File; contextNotes: string; strictMode: boolean; skipCleanup: boolean }) => {
+      setDownloaded(false);
       run({
         ...opts,
         speakerNames: sp.speakerNames,
@@ -69,6 +73,21 @@ function TranscriberShell({ user }: { user: User }) {
     },
     [run, sp.speakerNames, sp.speakerNotes, sp.getRunClips],
   );
+
+  useEffect(() => {
+    const protect = shouldProtectUnload({
+      running: isRunning,
+      hasTranscript: Boolean(state.rawText || state.cleanedText),
+      downloaded,
+    });
+    if (!protect) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [downloaded, isRunning, state.cleanedText, state.rawText]);
 
   return (
     <main className="bg-bg text-text min-h-dvh">
@@ -97,6 +116,7 @@ function TranscriberShell({ user }: { user: User }) {
           <p className="max-w-2xl text-lg text-text-2">
             Upload a long recording and get a cleaned, speaker-labeled, timestamped transcript.
           </p>
+          <p className="max-w-2xl text-sm text-text-3">{TAB_LOCAL_CACHE_NOTICE}</p>
         </header>
 
         <RequirementsPanel user={user} settings={settings} />
@@ -111,7 +131,7 @@ function TranscriberShell({ user }: { user: User }) {
           defaultContextNotes={DEFAULT_CONTEXT_NOTES}
         />
 
-        {state.status !== 'idle' && <PipelineStatusView state={state} />}
+        {state.status !== 'idle' && <PipelineStatusView state={state} onCancel={isRunning ? cancel : undefined} />}
 
         {state.status === 'failed' && state.recovery && (
           <ErrorRecoveryPanel
@@ -124,7 +144,16 @@ function TranscriberShell({ user }: { user: User }) {
           />
         )}
 
-        {state.status === 'complete' && <TranscriptOutput state={state} onReset={reset} onReclassify={reclassify} />}
+        {state.status === 'complete' && (
+          <TranscriptOutput
+            state={state}
+            onReset={reset}
+            onReclassify={reclassify}
+            onRestoreSuppressed={restoreSuppressed}
+            downloaded={downloaded}
+            onDownloaded={() => setDownloaded(true)}
+          />
+        )}
       </section>
 
       {showSettings && <SettingsModal onClose={closeSettings} />}

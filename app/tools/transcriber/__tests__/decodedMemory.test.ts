@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import {
+  encodedChunkRetentionBytes,
+  estimateDecodedPeakMemory,
+  MAX_DECODE_DURATION_SECONDS,
+  MAX_DECODED_PEAK_BYTES,
+  preflightDecodedMemory,
+} from '../lib/decodedMemory';
+
+describe('decoded memory preflight', () => {
+  it('grows peak memory with duration and stays under the budget at the documented maximum', () => {
+    const halfHour = estimateDecodedPeakMemory({ durationSec: 30 * 60 });
+    const threeHour = estimateDecodedPeakMemory({ durationSec: MAX_DECODE_DURATION_SECONDS });
+    expect(threeHour.peakBytes).toBeGreaterThan(halfHour.peakBytes);
+    expect(threeHour.peakBytes).toBeLessThanOrEqual(MAX_DECODED_PEAK_BYTES);
+    expect(preflightDecodedMemory({ durationSec: MAX_DECODE_DURATION_SECONDS }).ok).toBe(true);
+  });
+
+  it('refuses a recording longer than the documented duration cap before decode', () => {
+    const result = preflightDecodedMemory({ durationSec: MAX_DECODE_DURATION_SECONDS + 1 });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toMatch(/decoded-memory limit/);
+  });
+
+  it('counts a concatenated silence-removal copy in the peak estimate', () => {
+    const plain = estimateDecodedPeakMemory({ durationSec: 3600, silenceRemoval: false });
+    const trimmed = estimateDecodedPeakMemory({ durationSec: 3600, silenceRemoval: true });
+    expect(trimmed.concatenatedCopyBytes).toBe(plain.decodedFloat32Bytes);
+    expect(trimmed.peakBytes).toBeGreaterThan(plain.peakBytes);
+  });
+
+  it('keeps incremental encoded-chunk retention bounded by parallel slots, not duration', () => {
+    const short = encodedChunkRetentionBytes(4, 4, 600);
+    const long = encodedChunkRetentionBytes(24, 4, 600);
+    expect(long.eagerBytes).toBeGreaterThan(short.eagerBytes);
+    expect(long.incrementalBytes).toBe(short.incrementalBytes);
+    expect(long.incrementalBytes).toBeLessThan(long.eagerBytes);
+  });
+});

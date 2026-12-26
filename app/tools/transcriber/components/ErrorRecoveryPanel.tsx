@@ -107,7 +107,9 @@ export default function ErrorRecoveryPanel({
       <div className="flex items-start gap-3">
         <AlertTriangle size={20} className="text-error flex-shrink-0 mt-0.5" />
         <div className="space-y-1 min-w-0">
-          <h2 className="text-lg font-semibold text-text">Run failed</h2>
+          <h2 className="text-lg font-semibold text-text">
+            {recovery.classified.category === 'cancelled' ? 'Run cancelled' : 'Run failed'}
+          </h2>
           <p className="text-sm text-text-2">{recovery.classified.likelyCause}</p>
           <p className="text-sm text-text-2">{recovery.classified.recommendedAction}</p>
           {recovery.classified.suggestsConversion && (

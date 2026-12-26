@@ -1,0 +1,121 @@
+import { expect, test, type Page } from '@playwright/test';
+import { signInWithForm } from '../helpers/auth';
+
+function tinyWav(): Buffer {
+  const sampleRate = 8000;
+  const samples = sampleRate; // 1 second of near-silence with a quiet tone
+  const dataSize = samples * 2;
+  const buffer = Buffer.alloc(44 + dataSize);
+  buffer.write('RIFF', 0);
+  buffer.writeUInt32LE(36 + dataSize, 4);
+  buffer.write('WAVE', 8);
+  buffer.write('fmt ', 12);
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(sampleRate, 24);
+  buffer.writeUInt32LE(sampleRate * 2, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write('data', 36);
+  buffer.writeUInt32LE(dataSize, 40);
+  for (let i = 0; i < samples; i++) {
+    buffer.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 220 * i) / sampleRate) * 800), 44 + i * 2);
+  }
+  return buffer;
+}
+
+async function openAdminTranscriber(page: Page) {
+  await page.goto('/tools/transcriber');
+  await signInWithForm(page, 'admin');
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+}
+
+async function mockTranscriberApis(page: Page, transcribe: 'hang' | 'ok') {
+  await page.route('**/api/transcriber/status', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        signedIn: true,
+        emailVerified: true,
+        transcribeKeyConfigured: true,
+        correctionKeyConfigured: true,
+      }),
+    });
+  });
+  await page.route('**/api/transcriber/transcribe', async (route) => {
+    if (transcribe === 'hang') {
+      await new Promise((resolve) => setTimeout(resolve, 15_000));
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        mode: 'fallback',
+        segments: [{ start: 0, end: 1, speaker: 'Speaker A', text: 'Hello there.' }],
+        warnings: [],
+      }),
+    });
+  });
+}
+
+test.describe('Transcriber recovery and preservation defaults', () => {
+  test('default context is empty and silence/suppression stay off', async ({ page }) => {
+    await openAdminTranscriber(page);
+    await expect(page.getByText(/this tab only/i)).toBeVisible();
+    await expect(page.locator('textarea')).toHaveValue('');
+    await expect(page.getByText(/does not assume speaker names, genders, or roles/i)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await expect(page.getByLabel('Remove long silences')).not.toBeChecked();
+    await expect(page.getByLabel('Suppress hallucinated filler')).not.toBeChecked();
+  });
+
+  test('cancel stops a mocked in-flight run and keeps resume-safe recovery copy', async ({ page }) => {
+    await mockTranscriberApis(page, 'hang');
+    await openAdminTranscriber(page);
+    await page.getByLabel(/Skip cleanup/i).check();
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'clip.wav',
+      mimeType: 'audio/wav',
+      buffer: tinyWav(),
+    });
+    await page.getByRole('button', { name: 'Transcribe' }).click();
+    await expect(page.getByRole('button', { name: 'Cancel run' })).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel run' }).click();
+    await expect(page.getByRole('heading', { name: 'Run cancelled' })).toBeVisible();
+    await expect(page.getByText(/Resume to reuse any chunks that already finished/i)).toBeVisible();
+  });
+
+  test('a finished mocked transcript warns before unload until it is downloaded', async ({ page }) => {
+    await mockTranscriberApis(page, 'ok');
+    await openAdminTranscriber(page);
+    await page.getByLabel(/Skip cleanup/i).check();
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'clip.wav',
+      mimeType: 'audio/wav',
+      buffer: tinyWav(),
+    });
+    await page.getByRole('button', { name: 'Transcribe' }).click();
+    await expect(page.getByRole('heading', { name: 'Transcript' })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/not saved after this tab closes/i)).toBeVisible();
+
+    const unloadWhileUndownloaded = await page.evaluate(() => {
+      const event = new Event('beforeunload', { cancelable: true }) as BeforeUnloadEvent;
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+    expect(unloadWhileUndownloaded).toBe(true);
+
+    await page.getByRole('button', { name: 'Download .txt' }).first().click();
+    await expect(page.getByText(/not saved after this tab closes/i)).toHaveCount(0);
+
+    const unloadAfterDownload = await page.evaluate(() => {
+      const event = new Event('beforeunload', { cancelable: true }) as BeforeUnloadEvent;
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+    expect(unloadAfterDownload).toBe(false);
+  });
+});

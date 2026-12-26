@@ -3,6 +3,11 @@ import { AuthError, requireAdminUser } from '@/app/lib/verifyFirebaseAuth';
 import { MAX_GEMINI_UPLOAD_BYTES } from '@/app/tools/transcriber/lib/constants';
 import { sanitizeUpstreamError } from '@/app/tools/transcriber/lib/sanitizeUpstreamError';
 import type { TranscribeErrorInfo } from '@/app/tools/transcriber/lib/types';
+import {
+  GEMINI_UPLOAD_TIMEOUT_MS,
+  isAbortError,
+  requestAbortSignal,
+} from '@/app/tools/transcriber/lib/providerAbort';
 
 // Step 1 of the documented Gemini Files API resumable-upload protocol —
 // starts the session and returns an upload URL via the x-goog-upload-url
@@ -118,6 +123,7 @@ export async function POST(req: NextRequest) {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ file: { display_name: file.name } }),
+      signal: requestAbortSignal(req.signal, GEMINI_UPLOAD_TIMEOUT_MS),
     });
 
     if (!startRes.ok) {
@@ -133,6 +139,14 @@ export async function POST(req: NextRequest) {
 
     uploadUrl = startRes.headers.get('x-goog-upload-url');
   } catch (err) {
+    if (isAbortError(err) || req.signal.aborted) {
+      return uploadErrorResponse({
+        error: 'This transcription run was cancelled.',
+        stage: 'upload',
+        upstreamStatus: null,
+        httpStatus: 499,
+      });
+    }
     return uploadErrorResponse({
       error: 'Network error starting the Gemini file upload.',
       stage: 'upload',
@@ -162,6 +176,7 @@ export async function POST(req: NextRequest) {
         'X-Goog-Upload-Command': 'upload, finalize',
       },
       body: file,
+      signal: requestAbortSignal(req.signal, GEMINI_UPLOAD_TIMEOUT_MS),
     });
 
     if (!uploadRes.ok) {
@@ -177,6 +192,14 @@ export async function POST(req: NextRequest) {
 
     uploadJson = await uploadRes.json();
   } catch (err) {
+    if (isAbortError(err) || req.signal.aborted) {
+      return uploadErrorResponse({
+        error: 'This transcription run was cancelled.',
+        stage: 'upload',
+        upstreamStatus: null,
+        httpStatus: 499,
+      });
+    }
     return uploadErrorResponse({
       error: 'Network error uploading the file bytes to Gemini.',
       stage: 'upload',
@@ -193,6 +216,23 @@ export async function POST(req: NextRequest) {
       stage: 'upload',
       upstreamStatus: null,
       httpStatus: 502,
+    });
+  }
+
+  if (req.signal.aborted) {
+    try {
+      await fetch(`https://generativelanguage.googleapis.com/v1beta/${uploadedFile.name}`, {
+        method: 'DELETE',
+        headers: { 'x-goog-api-key': key },
+      });
+    } catch {
+      // Best-effort: Files API still expires the object after 48 hours.
+    }
+    return uploadErrorResponse({
+      error: 'This transcription run was cancelled.',
+      stage: 'upload',
+      upstreamStatus: null,
+      httpStatus: 499,
     });
   }
 

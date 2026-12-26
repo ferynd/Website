@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { AuthError, requireAdminUser } from '@/app/lib/verifyFirebaseAuth';
 import { sanitizeUpstreamError } from '@/app/tools/transcriber/lib/sanitizeUpstreamError';
+import {
+  GEMINI_UPLOAD_TIMEOUT_MS,
+  isAbortError,
+  requestAbortSignal,
+} from '@/app/tools/transcriber/lib/providerAbort';
 
 const GEMINI_FILES_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/files';
 
@@ -47,6 +52,7 @@ export async function GET(req: NextRequest) {
   try {
     const res = await fetch(`${GEMINI_FILES_BASE_URL}/${name.slice('files/'.length)}`, {
       headers: { 'x-goog-api-key': key },
+      signal: requestAbortSignal(req.signal, GEMINI_UPLOAD_TIMEOUT_MS),
     });
 
     if (!res.ok) {
@@ -63,7 +69,10 @@ export async function GET(req: NextRequest) {
       state: typeof data.state === 'string' ? data.state : 'UNKNOWN',
       fileUri: typeof data.uri === 'string' ? data.uri : undefined,
     });
-  } catch {
+  } catch (err) {
+    if (isAbortError(err) || req.signal.aborted) {
+      return NextResponse.json({ state: 'FAILED', error: 'This transcription run was cancelled.' }, { status: 499 });
+    }
     return NextResponse.json({ state: 'FAILED', error: 'Network error checking the Gemini file status.' }, { status: 502 });
   }
 }
@@ -99,6 +108,7 @@ export async function DELETE(req: NextRequest) {
     const res = await fetch(`${GEMINI_FILES_BASE_URL}/${name.slice('files/'.length)}`, {
       method: 'DELETE',
       headers: { 'x-goog-api-key': key },
+      signal: requestAbortSignal(req.signal, GEMINI_UPLOAD_TIMEOUT_MS),
     });
 
     if (!res.ok) {

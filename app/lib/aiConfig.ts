@@ -23,6 +23,8 @@ export interface GeminiRequestOptions {
    * alongside the JSON response mime type — constrains the model to the
    * given shape instead of relying on prompt instructions alone. */
   responseSchema?: unknown;
+  /** Optional abort/deadline signal forwarded to the Gemini fetch. */
+  signal?: AbortSignal;
 }
 
 export const geminiEndpoint = (
@@ -91,6 +93,7 @@ export async function callGeminiWithUsage(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(buildGeminiRequest(prompt, { ...options, modelId })),
+    ...(options.signal ? { signal: options.signal } : {}),
   });
 
   if (!res.ok) {

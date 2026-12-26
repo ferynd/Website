@@ -367,13 +367,13 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
           <Section title="OpenAI long recordings">
             <ToggleField
               label="Auto-optimize & chunk long recordings"
-              description="When an OpenAI run's recording is long or large enough to risk gpt-4o-transcribe-diarize's duration cap or OpenAI's 25 MB upload limit, remove long silences, optionally speed up, and split it into chunks client-side, then stitch the results back together with timestamps remapped to the original recording. Off falls back to a single plain upload (may fail on long/large files)."
+              description="When an OpenAI run's recording is long or large enough to risk gpt-4o-transcribe-diarize's duration cap or OpenAI's 25 MB upload limit, optionally speed up and split it into chunks client-side, then stitch the results back together with timestamps remapped to the original recording. Silence removal is a separate opt-in below. Off falls back to a single plain upload (may fail on long/large files)."
               checked={settings.openaiPreprocessing}
               onChange={(checked) => updateSettings({ openaiPreprocessing: checked })}
             />
             <ToggleField
               label="Remove long silences"
-              description="Trims long stretches of silence out of the recording before chunking, shrinking both duration and upload size. Only applies when auto-optimize is on."
+              description="Off by default so quiet speech is kept. When enabled, long stretches of true silence are trimmed before chunking; quiet speech at or above the keep floor is retained, and removed intervals are listed on the finished transcript for review."
               checked={settings.openaiSilenceRemoval}
               disabled={!settings.openaiPreprocessing}
               onChange={(checked) => updateSettings({ openaiSilenceRemoval: checked })}
@@ -448,7 +448,7 @@ export default function SettingsModal({ onClose }: { onClose: () => void }) {
           <Section title="Artifact suppression">
             <ToggleField
               label="Suppress hallucinated filler"
-              description="Remove clusters of repeated short phrases (e.g. a hallucinated “Thank you.” across a long silence) from the cleaned transcript only — the raw transcript always keeps everything."
+              description="Off by default. When enabled, only high-confidence ASR artifacts such as “Thank you.” or “Hold on.” can be auto-removed from the cleaned transcript. Repeated conflict or repair phrases are kept, uncertain repeats are listed for review, and any removal can be restored without rerunning transcription. The raw transcript always keeps everything."
               checked={settings.suppressionEnabled}
               onChange={(checked) => updateSettings({ suppressionEnabled: checked })}
             />

@@ -134,9 +134,13 @@ export interface TurnBlock {
 /** Output of lib/suppressArtifacts.ts: what got removed and where, for the
  * UI's suppression warning and for mergeTurns' boundary handling. */
 export interface SuppressionReport {
-  removed: { phrase: string; count: number; timeRange: [number, number] }[];
+  removed: { phrase: string; count: number; timeRange: [number, number]; speaker?: string }[];
   /** Start times of every removed segment — mergeTurns treats these as hard turn-block boundaries. */
   boundaryTimes: number[];
+  /** Repeated short phrases that met the mechanical-repetition gates but were kept because they are not high-confidence ASR artifacts. */
+  candidates?: { phrase: string; count: number; timeRange: [number, number]; speaker: string }[];
+  /** The actual removed segments, retained so a removal can be restored without rerunning ASR. */
+  removedSegments?: TranscriptSegment[];
 }
 
 export type TranscriptionMode = 'diarized' | 'fallback' | 'gemini';

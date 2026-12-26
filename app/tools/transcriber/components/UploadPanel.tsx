@@ -123,9 +123,8 @@ export default function UploadPanel({
           <p className="text-xs text-text-3 mt-0.5">
             Free text passed directly into the cleanup prompt as extra background — the correction pass only sees
             ~15 minutes of the recording at a time, so this is the way to hand it context it can&apos;t otherwise
-            infer (who&apos;s who, accents, in-jokes, names it might mishear). Example: &quot;Kait is female and
-            speaks more slowly. James is male and speaks more quickly. This is a couples&apos; therapy session — do
-            not soften or sanitize what either person says.&quot;
+            infer (who&apos;s who, accents, in-jokes, names it might mishear). Leave this blank unless the recording
+            needs extra background; the default is empty and does not assume speaker names, genders, or roles.
           </p>
         </div>
         <textarea
@@ -141,9 +140,9 @@ export default function UploadPanel({
 
       {openAiUsesPreprocessing && (
         <p className="text-xs text-text-3">
-          Recordings over ~{openAiSingleRequestMaxMinutes} minutes are automatically optimized (long silences
-          removed, optionally sped up) and transcribed in chunks, then stitched back together with the original
-          recording&apos;s timestamps — configurable in Settings.
+          Recordings over ~{openAiSingleRequestMaxMinutes} minutes are automatically split into chunks and
+          transcribed, then stitched back together with the original recording&apos;s timestamps. Silence removal
+          stays off unless you enable it in Settings, so quiet speech is kept by default.
         </p>
       )}
 

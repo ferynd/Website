@@ -5,6 +5,7 @@ import { Check, ChevronDown, ChevronUp, Copy, Download } from 'lucide-react';
 import Button from '@/components/Button';
 import { formatTimestamp } from '../lib/formatTranscript';
 import { readTranscriberSettings } from '../lib/settings';
+import { UNDOWNLOADED_RESULT_NOTICE } from '../lib/runRecovery';
 import type { ArgumentTag, TurnBlock } from '../lib/types';
 import type { TranscriberState } from '../useTranscriberPipeline';
 
@@ -80,6 +81,7 @@ function TranscriptSection({
   filename: string;
   defaultOpen: boolean;
   note?: string;
+  onDownloaded?: () => void;
 }) {
   const [open, setOpen] = useState(defaultOpen);
 
@@ -107,7 +109,10 @@ function TranscriptSection({
               type="button"
               variant="secondary"
               size="sm"
-              onClick={() => downloadText(text, filename)}
+              onClick={() => {
+                downloadText(text, filename);
+                onDownloaded?.();
+              }}
               className="inline-flex items-center gap-2"
             >
               <Download size={14} />
@@ -134,6 +139,9 @@ export default function TranscriptOutput({
   state,
   onReset,
   onReclassify,
+  onRestoreSuppressed,
+  downloaded,
+  onDownloaded,
 }: {
   state: TranscriberState;
   onReset: () => void;
@@ -141,6 +149,9 @@ export default function TranscriptOutput({
    * (cached classifications are reused when the model is unchanged) — never
    * re-transcribes or re-cleans. */
   onReclassify?: () => void;
+  onRestoreSuppressed?: () => void;
+  downloaded?: boolean;
+  onDownloaded?: () => void;
 }) {
   // Lazy init only — this component only ever mounts client-side (after a
   // run completes), so there's no SSR/hydration mismatch to guard against.
@@ -201,6 +212,30 @@ export default function TranscriptOutput({
         </p>
       )}
 
+      {!downloaded && (
+        <p className="text-sm text-warning bg-warning/10 border border-warning/20 rounded-lg px-4 py-3">
+          {UNDOWNLOADED_RESULT_NOTICE}
+        </p>
+      )}
+
+      {state.preprocessReport && state.preprocessReport.silenceRemovedSec > 0 && (
+        <div className="text-sm text-text-2 bg-surface-2 border border-border rounded-lg px-4 py-3 space-y-1">
+          <p>
+            Silence removal trimmed {state.preprocessReport.silenceRemovedSec.toFixed(1)}s from the recording before
+            transcription. Removed intervals are listed below so the cut can be reviewed against the original timeline.
+          </p>
+          {state.preprocessReport.removedIntervals && state.preprocessReport.removedIntervals.length > 0 && (
+            <ul className="text-xs text-text-3 list-disc pl-4 space-y-0.5">
+              {state.preprocessReport.removedIntervals.map((interval, i) => (
+                <li key={i}>
+                  {interval.start.toFixed(2)}s – {interval.end.toFixed(2)}s
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       {state.warning && (
         <p className="text-sm text-warning bg-warning/10 border border-warning/20 rounded-lg px-4 py-3">
           {state.warning}
@@ -245,6 +280,25 @@ export default function TranscriptOutput({
             {state.suppressionReport.removed.map((r, i) => (
               <li key={i}>
                 &quot;{r.phrase}&quot; × {r.count}
+                {r.speaker ? ` (${r.speaker})` : ''}
+              </li>
+            ))}
+          </ul>
+          {onRestoreSuppressed && (
+            <Button type="button" variant="ghost" size="sm" onClick={onRestoreSuppressed}>
+              Restore removed phrases
+            </Button>
+          )}
+        </div>
+      )}
+
+      {(state.suppressionReport?.candidates?.length ?? 0) > 0 && (
+        <div className="text-sm text-text-2 bg-surface-2 border border-border rounded-lg px-4 py-3 space-y-1">
+          <p>These repeated phrases were kept because they are not high-confidence ASR artifacts:</p>
+          <ul className="text-xs text-text-3 list-disc pl-4 space-y-0.5">
+            {state.suppressionReport?.candidates?.map((candidate, i) => (
+              <li key={i}>
+                &quot;{candidate.phrase}&quot; × {candidate.count} ({candidate.speaker})
               </li>
             ))}
           </ul>
@@ -287,6 +341,7 @@ export default function TranscriptOutput({
             text={cleanedDisplayText}
             filename={`transcript-cleaned-${todayStamp()}.txt`}
             defaultOpen
+            onDownloaded={onDownloaded}
           />
         )}
         {showRawSection && (
@@ -295,6 +350,7 @@ export default function TranscriptOutput({
             text={state.rawText}
             filename={`transcript-raw-${todayStamp()}.txt`}
             defaultOpen={!hasCleaned}
+            onDownloaded={onDownloaded}
             note={
               !hasCleaned && !state.cleanupSkipped
                 ? 'No cleaned version is available for this run — this is the unedited transcript.'
@@ -308,6 +364,7 @@ export default function TranscriptOutput({
             text={state.argumentRelevantText}
             filename={`transcript-argument-${todayStamp()}.txt`}
             defaultOpen={false}
+            onDownloaded={onDownloaded}
             note="Filtered to conflict, repair, and support turns, plus short surrounding context — excludes ordinary logistics and unrelated chatter."
           />
         )}

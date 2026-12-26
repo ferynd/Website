@@ -111,11 +111,17 @@ describe('parseStoredSettings', () => {
       expect(result.argumentTagging).toBe(DEFAULT_TRANSCRIBER_SETTINGS.argumentTagging);
     });
 
-    it('defaults openaiPreprocessing/openaiSilenceRemoval/openaiSpeedFactor to true/true/OPENAI_SPEED_FACTOR_DEFAULT when missing', () => {
+    it('defaults openaiPreprocessing/openaiSilenceRemoval/openaiSpeedFactor to true/false/OPENAI_SPEED_FACTOR_DEFAULT when missing', () => {
       const result = parseStoredSettings(JSON.stringify({}));
       expect(result.openaiPreprocessing).toBe(DEFAULT_TRANSCRIBER_SETTINGS.openaiPreprocessing);
-      expect(result.openaiSilenceRemoval).toBe(DEFAULT_TRANSCRIBER_SETTINGS.openaiSilenceRemoval);
+      expect(result.openaiSilenceRemoval).toBe(false);
+      expect(DEFAULT_TRANSCRIBER_SETTINGS.openaiSilenceRemoval).toBe(false);
       expect(result.openaiSpeedFactor).toBe(DEFAULT_TRANSCRIBER_SETTINGS.openaiSpeedFactor);
+    });
+
+    it('defaults suppression off so a fresh run keeps repeated short phrases', () => {
+      expect(DEFAULT_TRANSCRIBER_SETTINGS.suppressionEnabled).toBe(false);
+      expect(parseStoredSettings(null).suppressionEnabled).toBe(false);
     });
 
     it('accepts explicit openaiPreprocessing/openaiSilenceRemoval false values', () => {

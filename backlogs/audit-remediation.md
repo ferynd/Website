@@ -77,7 +77,7 @@ For “continue implementing fixes,” “continue audit remediation,” or “c
 - [p] **AR-09 Replace destructive whole-document collaboration writes.** Findings include F-034, F-066, F-079, F-080–F-085, F-088–F-090, F-096, F-098, F-104. Use transactions, actor-addressable records/maps, version preconditions, and idempotent operation IDs.
   - **Depends:** AR-18 concurrency harness.
   - **Accept:** two-client tests show no silent loss or duplicate operation; partial success is visible/recoverable; generic forms cannot overwrite member-owned fields.
-  > pushed — transactional collaboration writes for Date Night (F-080–F-085), Show Tracker (F-034/F-066), Trip Planner participants (F-034/F-079), and Trip Cost arrays (F-088–F-090). Date Night archive/delete/complete now read the pending pointer before any transaction write. The Date Night membership-denied view includes Sign out so a non-participant can switch accounts. Conflict Tracker F-034 reflection writes were already closed by AR-03. F-096 client revision stays with the existing Recipe path; rules enforcement remains AR-16. F-098/F-104 Nutrition logs remain AR-14. F-075–F-078 timezone/storage remain AR-13/AR-10. `firestore.rules` still cannot bind Date Night review slots, Trip Cost payer identity, or Show Tracker invite-doc checks without a future rules deploy. checks: lint, ci:docs, ci:contract, unit 2333, build, Playwright browser-auth 18, concurrency 14; commit: `1c527e4`; PR: #277
+  > needs follow-up — PR #277 merged as `1a8c948` with transactional client writes, but Accept still requires that generic forms cannot overwrite member-owned fields. `firestore.rules` still cannot bind Date Night review slots, Trip Cost payer identity, or Show Tracker invite-doc checks, and this run cannot deploy rules. F-096 rules enforcement remains AR-16; F-098/F-104 remain AR-14. merged: `1a8c948`; PR: #277
 
 - [ ] **AR-10 Build shared Storage staging, ownership, retention, and cleanup.** Findings F-039, F-078, F-086 and related Planner/Date Night upload risks. Stage uploads, finalize after owning-record commit, delete replaced/deleted assets, and reconcile orphans.
   - **Depends:** AR-02, AR-08.
@@ -89,10 +89,11 @@ For “continue implementing fixes,” “continue audit remediation,” or “c
   - **Depends:** AR-02, AR-06.
   - **Accept:** unauthenticated/oversized/burst/injection requests fail before provider spend; Show recommendation cost is bounded; client-supplied records cannot bypass list authority; privacy-minimized contract tests pass.
 
-- [ ] **AR-12 Complete remaining Transcriber fidelity, memory, cancellation, and recovery work.** Findings F-030, F-056, F-059–F-061, F-064. Make silence deletion and suppression preservation-safe/reviewable, remove personalized default context, bound decoded-memory/chunk materialization, add cancellation, and protect undownloaded/tab-local work.
+- [p] **AR-12 Complete remaining Transcriber fidelity, memory, cancellation, and recovery work.** Findings F-030, F-056, F-059–F-061, F-064. Make silence deletion and suppression preservation-safe/reviewable, remove personalized default context, bound decoded-memory/chunk materialization, add cancellation, and protect undownloaded/tab-local work.
   - **Depends:** AR-18 for browser harness expansion; AR-06 for API contract jobs. **Evidence:** T12, T12A.
   - **Accept:** quiet/repeated-phrase corpus has no unacceptable omissions; default context is neutral; peak memory is measured/bounded; cancellation cleans provider files and retains safe progress; unload/recovery behavior is accurate and tested.
   - **Do not reimplement:** PR #152 closed F-057, F-058, F-062, and F-063.
+  > in progress — implementing preservation-safe silence/suppression defaults, neutral context, decoded-memory preflight, cancellation, and tab-local unload/recovery.
 
 ## WAVE 4 — Tool correctness
 

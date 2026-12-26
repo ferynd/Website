@@ -18,6 +18,11 @@ import { mapDiarizedSegments, mapFallbackSegments } from '@/app/tools/transcribe
 import { sanitizeUpstreamError } from '@/app/tools/transcriber/lib/sanitizeUpstreamError';
 import type { TranscribeErrorInfo, TranscriptionMode } from '@/app/tools/transcriber/lib/types';
 import type { TranscriptionProviderId } from '@/app/tools/transcriber/lib/providers/types';
+import {
+  isAbortError,
+  requestAbortSignal,
+  TRANSCRIBE_PROVIDER_TIMEOUT_MS,
+} from '@/app/tools/transcriber/lib/providerAbort';
 
 const OPENAI_TRANSCRIPTIONS_URL = 'https://api.openai.com/v1/audio/transcriptions';
 
@@ -181,12 +186,22 @@ export async function POST(req: NextRequest) {
   // acoustically verified identity (see mapDiarizedSegments' clipsAttached).
   const clipsSupplied = clipReferences.length > 0;
   let clipsAccepted = clipsSupplied;
+  const providerSignal = requestAbortSignal(req.signal, TRANSCRIBE_PROVIDER_TIMEOUT_MS);
 
-  let primaryRes = await fetch(OPENAI_TRANSCRIPTIONS_URL, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}` },
-    body: primaryForm,
-  });
+  let primaryRes: Response;
+  try {
+    primaryRes = await fetch(OPENAI_TRANSCRIPTIONS_URL, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}` },
+      body: primaryForm,
+      signal: providerSignal,
+    });
+  } catch (err) {
+    if (isAbortError(err) || req.signal.aborted) {
+      return NextResponse.json({ error: 'This transcription run was cancelled.' }, { status: 499 });
+    }
+    throw err;
+  }
 
   if (primaryRes.ok) {
     data = await primaryRes.json();
@@ -207,11 +222,20 @@ export async function POST(req: NextRequest) {
         file,
         buildOpenAiTranscriptionEntries({ model: transcribeModelId, diarizes }),
       );
-      const retryRes = await fetch(OPENAI_TRANSCRIPTIONS_URL, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}` },
-        body: retryForm,
-      });
+      let retryRes: Response;
+      try {
+        retryRes = await fetch(OPENAI_TRANSCRIPTIONS_URL, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${apiKey}` },
+          body: retryForm,
+          signal: providerSignal,
+        });
+      } catch (err) {
+        if (isAbortError(err) || req.signal.aborted) {
+          return NextResponse.json({ error: 'This transcription run was cancelled.' }, { status: 499 });
+        }
+        throw err;
+      }
 
       if (retryRes.ok) {
         data = await retryRes.json();
@@ -264,11 +288,20 @@ export async function POST(req: NextRequest) {
     fallbackForm.set('response_format', 'verbose_json');
     fallbackForm.set('timestamp_granularities[]', 'segment');
 
-    const fallbackRes = await fetch(OPENAI_TRANSCRIPTIONS_URL, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}` },
-      body: fallbackForm,
-    });
+    let fallbackRes: Response;
+    try {
+      fallbackRes = await fetch(OPENAI_TRANSCRIPTIONS_URL, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiKey}` },
+        body: fallbackForm,
+        signal: providerSignal,
+      });
+    } catch (err) {
+      if (isAbortError(err) || req.signal.aborted) {
+        return NextResponse.json({ error: 'This transcription run was cancelled.' }, { status: 499 });
+      }
+      throw err;
+    }
 
     if (!fallbackRes.ok) {
       const fallbackErrText = await fallbackRes.text().catch(() => '');
