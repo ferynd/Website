@@ -193,7 +193,7 @@ jobs:
         id: redact-traces
         if: always()
         run: node scripts/ci/redact-playwright-traces.mjs test-results
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure() && steps.redact-traces.outcome == 'success'
         with:
           name: redacted-playwright-traces-public
@@ -239,7 +239,7 @@ jobs:
         id: redact-traces
         if: always()
         run: node scripts/ci/redact-playwright-traces.mjs test-results
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure() && steps.redact-traces.outcome == 'success'
         with:
           name: redacted-playwright-traces-auth
@@ -276,7 +276,7 @@ jobs:
         id: redact-traces
         if: always()
         run: node scripts/ci/redact-playwright-traces.mjs test-results
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure() && steps.redact-traces.outcome == 'success'
         with:
           name: redacted-playwright-traces-concurrency
