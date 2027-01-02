@@ -12,6 +12,7 @@ import {
   formatPlannerDateLabel,
   formatZonedTime,
   minutesFromVisibleStart,
+  preserveMovedInterval,
   snapIsoToZonedIncrement,
 } from '../lib/zonedTime';
 import { derivePlannerDays } from '../lib/plannerDays';
@@ -212,19 +213,23 @@ export default function PlannerTimeline({
       drag.lastAppliedDelta = deltaIncrements;
       const deltaMinutes = deltaIncrements * localIncrementMinutes;
       if (drag.mode === 'move') {
-        const newStart = snapISO(
-          addZonedMinutes(drag.originalStart, deltaMinutes, timezoneRef.current),
-          timezoneRef.current,
-          localIncrementMinutes,
+        const moved = preserveMovedInterval(
+          drag.originalStart,
+          drag.originalEnd,
+          snapISO(
+            addZonedMinutes(drag.originalStart, deltaMinutes, timezoneRef.current),
+            timezoneRef.current,
+            localIncrementMinutes,
+          ),
+          snapISO(
+            addZonedMinutes(drag.originalEnd, deltaMinutes, timezoneRef.current),
+            timezoneRef.current,
+            localIncrementMinutes,
+          ),
         );
-        const newEnd = snapISO(
-          addZonedMinutes(drag.originalEnd, deltaMinutes, timezoneRef.current),
-          timezoneRef.current,
-          localIncrementMinutes,
-        );
-        drag.pendingStart = newStart;
-        drag.pendingEnd = newEnd;
-        drag.applyPreview(newStart, newEnd);
+        drag.pendingStart = moved.start;
+        drag.pendingEnd = moved.end;
+        drag.applyPreview(moved.start, moved.end);
       } else {
         const rawEnd = addZonedMinutes(drag.originalEnd, deltaMinutes, timezoneRef.current);
         const snappedEnd = snapISO(rawEnd, timezoneRef.current, localIncrementMinutes);
@@ -235,10 +240,16 @@ export default function PlannerTimeline({
         );
         const minimumEndDate = new Date(minimumEndIso);
         const snappedEndDate = new Date(snappedEnd);
-        const safeEnd =
+        const candidateEnd =
           snappedEndDate.getTime() <= minimumEndDate.getTime()
             ? snapISO(minimumEndIso, timezoneRef.current, localIncrementMinutes)
             : snappedEnd;
+        const safeEnd = preserveMovedInterval(
+          drag.originalStart,
+          drag.originalEnd,
+          drag.originalStart,
+          candidateEnd,
+        ).end;
         drag.pendingStart = drag.originalStart;
         drag.pendingEnd = safeEnd;
         drag.applyPreview(drag.originalStart, safeEnd);
@@ -593,9 +604,13 @@ const DayColumn = memo(function DayColumn({
                   keyboardEvent.preventDefault();
                   const direction = keyboardEvent.key === 'ArrowUp' ? -1 : 1;
                   const delta = direction * KEYBOARD_NUDGE_MULTIPLIER * incrementMinutes;
-                  const nextStart = snapToIncrement(addZonedMinutes(original.start, delta, timezone));
-                  const nextEnd = snapToIncrement(addZonedMinutes(original.end, delta, timezone));
-                  onMove(original.id, nextStart, nextEnd);
+                  const moved = preserveMovedInterval(
+                    original.start,
+                    original.end,
+                    snapToIncrement(addZonedMinutes(original.start, delta, timezone)),
+                    snapToIncrement(addZonedMinutes(original.end, delta, timezone)),
+                  );
+                  onMove(original.id, moved.start, moved.end);
                 }
                 if (keyboardEvent.key === 'Enter') {
                   keyboardEvent.preventDefault();

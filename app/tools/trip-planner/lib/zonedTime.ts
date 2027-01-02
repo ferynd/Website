@@ -340,6 +340,31 @@ export const minutesFromVisibleStart = (
 export const durationMinutes = (startIso: string, endIso: string): number =>
   (new Date(endIso).getTime() - new Date(startIso).getTime()) / MINUTES_IN_MS;
 
+export const assertPositiveInterval = (startIso: string, endIso: string): void => {
+  if (new Date(endIso).getTime() <= new Date(startIso).getTime()) {
+    throw new ZonedTimeError('invalid', 'End time must be after start time.');
+  }
+};
+
+export const preserveMovedInterval = (
+  originalStart: string,
+  originalEnd: string,
+  nextStart: string,
+  nextEnd: string,
+): { start: string; end: string } => {
+  if (new Date(nextEnd).getTime() > new Date(nextStart).getTime()) {
+    return { start: nextStart, end: nextEnd };
+  }
+  const durationMs = Math.max(
+    new Date(originalEnd).getTime() - new Date(originalStart).getTime(),
+    MINUTES_IN_MS,
+  );
+  return {
+    start: nextStart,
+    end: new Date(new Date(nextStart).getTime() + durationMs).toISOString(),
+  };
+};
+
 export const buildEventInstants = (
   dayDate: string,
   startTime: string,

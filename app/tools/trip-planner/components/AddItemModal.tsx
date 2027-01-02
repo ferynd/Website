@@ -9,6 +9,7 @@ import type { AddItemMode, Idea, PlannerDay, PlannerEvent, PlannerEventDraft } f
 import { usePlan } from '../PlanContext';
 import { compressFile, formatFileSize } from '../lib/image';
 import {
+  ambiguousChoiceForInstant,
   buildEventInstants,
   inspectLocalTime,
   isCompleteClockTime,
@@ -157,7 +158,25 @@ export default function AddItemModal({
     setUploadSummaries([]);
     setUploadError('');
     setFormError('');
-    setAmbiguousChoice('earlier');
+    if (sourceEvent?.start && sourceEvent.end) {
+      const startParts = utcIsoToZonedParts(sourceEvent.start, timezone);
+      const endParts = utcIsoToZonedParts(sourceEvent.end, timezone);
+      const startChoice = ambiguousChoiceForInstant(
+        startParts.date,
+        startParts.time,
+        timezone,
+        sourceEvent.start,
+      );
+      const endChoice = ambiguousChoiceForInstant(
+        endParts.date,
+        endParts.time,
+        timezone,
+        sourceEvent.end,
+      );
+      setAmbiguousChoice(startChoice === 'later' || endChoice === 'later' ? 'later' : 'earlier');
+    } else {
+      setAmbiguousChoice('earlier');
+    }
     setUploading(false);
   }, [idea, initialData, mode, open, timezone]);
 
@@ -211,11 +230,41 @@ export default function AddItemModal({
           `That clock time does not exist in ${timezone.replace('_', ' ')} because of a daylight-saving jump.`,
         );
       }
-      const instants = buildEventInstants(day.date, startTime, endTime, timezone, {
-        ambiguous: ambiguousChoice,
-      });
-      startISO = instants.start;
-      endISO = instants.end;
+      const originalStartTime = initialData ? utcIsoToZonedParts(initialData.start, timezone).time : null;
+      const originalEndTime = initialData ? utcIsoToZonedParts(initialData.end, timezone).time : null;
+      const restoredChoice = initialData
+        ? (
+          ambiguousChoiceForInstant(
+            utcIsoToZonedParts(initialData.start, timezone).date,
+            originalStartTime ?? startTime,
+            timezone,
+            initialData.start,
+          ) === 'later'
+          || ambiguousChoiceForInstant(
+            utcIsoToZonedParts(initialData.end, timezone).date,
+            originalEndTime ?? endTime,
+            timezone,
+            initialData.end,
+          ) === 'later'
+            ? 'later'
+            : 'earlier'
+        )
+        : 'earlier';
+      if (
+        initialData
+        && startTime === originalStartTime
+        && endTime === originalEndTime
+        && ambiguousChoice === restoredChoice
+      ) {
+        startISO = initialData.start;
+        endISO = initialData.end;
+      } else {
+        const instants = buildEventInstants(day.date, startTime, endTime, timezone, {
+          ambiguous: ambiguousChoice,
+        });
+        startISO = instants.start;
+        endISO = instants.end;
+      }
     } catch (error) {
       setFormError(error instanceof Error ? error.message : 'Those times could not be saved.');
       return;

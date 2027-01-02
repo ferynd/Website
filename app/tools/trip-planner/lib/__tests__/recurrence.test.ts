@@ -210,6 +210,34 @@ describe('buildSeriesOccurrencePatches', () => {
     ]);
   });
 
+  it('treats an ambiguity-only instant change as a series time edit', () => {
+    const fallSeries = [
+      {
+        ...occurrence('a', '2026-11-01'),
+        start: '2026-11-01T05:30:00.000Z',
+        end: '2026-11-01T07:30:00.000Z',
+      },
+      {
+        ...occurrence('b', '2026-11-02'),
+        start: zonedLocalToUtcIso('2026-11-02', '01:30', 'America/New_York'),
+        end: zonedLocalToUtcIso('2026-11-02', '02:30', 'America/New_York'),
+      },
+    ];
+    const patches = buildSeriesOccurrencePatches({
+      selected: fallSeries[0],
+      series: fallSeries,
+      days: enumeratePlannerDays('2026-11-01', '2026-11-02').days,
+      timeZone: 'America/New_York',
+      patch: {
+        start: '2026-11-01T06:30:00.000Z',
+        end: '2026-11-01T07:30:00.000Z',
+      },
+    });
+    expect(patches[0]?.patch.start).toBe('2026-11-01T06:30:00.000Z');
+    expect(patches[0]?.patch.end).toBe('2026-11-01T07:30:00.000Z');
+    expect(patches[1]?.patch.start).toBe(zonedLocalToUtcIso('2026-11-02', '01:30', 'America/New_York'));
+  });
+
   it('rejects a series time that disappears on a spring-forward occurrence', () => {
     expect(() => buildSeriesOccurrencePatches({
       selected: series[0],

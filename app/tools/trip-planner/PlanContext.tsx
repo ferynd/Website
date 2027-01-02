@@ -24,6 +24,7 @@ import {
 } from 'firebase/auth';
 import {
   deleteField,
+  getDoc,
   getDocs,
   query,
   runTransaction,
@@ -82,6 +83,7 @@ import type {
 } from './lib/types';
 import { derivePlannerDays, enumeratePlannerDays } from './lib/plannerDays';
 import { buildSeriesOccurrencePatches } from './lib/recurrence';
+import { assertPositiveInterval } from './lib/zonedTime';
 import { fallbackPlannerId, reconcileSelectedPlannerId } from './lib/selectedPlanner';
 import { readSelectedPlannerId, writeSelectedPlannerId } from './lib/selectedPlannerStorage';
 
@@ -747,6 +749,7 @@ export const PlanProvider = ({
     async (event: PlannerEvent) => {
       const actor = requireActor();
       const plannerRef = ensurePlannerId();
+      assertPositiveInterval(event.start, event.end);
       const eventId = await addEvent(plannerRef, event, {
         uid: actor.uid,
         email: actor.email ?? undefined,
@@ -809,6 +812,11 @@ export const PlanProvider = ({
           patch,
           timeZone,
         });
+        for (const occurrence of occurrencePatches) {
+          if (occurrence.patch.start && occurrence.patch.end) {
+            assertPositiveInterval(String(occurrence.patch.start), String(occurrence.patch.end));
+          }
+        }
         const CHUNK = 400;
         for (let index = 0; index < occurrencePatches.length; index += CHUNK) {
           const batch = writeBatch(db);
@@ -827,6 +835,25 @@ export const PlanProvider = ({
           await batch.commit();
         }
       } else {
+        const current = events.find((event) => event.id === eventId);
+        let existingStart = current?.start;
+        let existingEnd = current?.end;
+        if ((!existingStart || !existingEnd) && (typeof patch.start === 'string' || typeof patch.end === 'string')) {
+          const snapshot = await getDoc(plannerEventDoc(plannerId, eventId));
+          if (snapshot.exists()) {
+            const data = snapshot.data() as { start?: string; end?: string; startISO?: string; endISO?: string };
+            existingStart = data.startISO ?? data.start;
+            existingEnd = data.endISO ?? data.end;
+          }
+        }
+        const nextStart = typeof patch.start === 'string' ? patch.start : existingStart;
+        const nextEnd = typeof patch.end === 'string' ? patch.end : existingEnd;
+        if (typeof patch.start === 'string' || typeof patch.end === 'string') {
+          if (!nextStart || !nextEnd) {
+            throw new Error('End time must be after start time.');
+          }
+          assertPositiveInterval(nextStart, nextEnd);
+        }
         const batch = writeBatch(db);
         batch.update(plannerEventDoc(plannerId, eventId), updatePayload);
         batch.update(plannerDoc(plannerId), { updatedAt: serverTimestamp() });
@@ -843,7 +870,7 @@ export const PlanProvider = ({
         },
       });
     },
-    [appendAuditAfterCommit, ensurePlannerId, planner, requireActor],
+    [appendAuditAfterCommit, ensurePlannerId, events, planner, requireActor],
   );
 
   const updateActivity = useCallback(

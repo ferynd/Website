@@ -120,7 +120,9 @@ const wallTimesChanged = (selected: PlannerEvent, patch: Partial<PlannerEvent>, 
   const afterStart = utcIsoToZonedParts(nextStart, timeZone);
   const afterEnd = utcIsoToZonedParts(nextEnd, timeZone);
   return beforeStart.time !== afterStart.time || beforeEnd.time !== afterEnd.time
-    || beforeStart.date !== afterStart.date || beforeEnd.date !== afterEnd.date;
+    || beforeStart.date !== afterStart.date || beforeEnd.date !== afterEnd.date
+    || new Date(nextStart).getTime() !== new Date(selected.start).getTime()
+    || new Date(nextEnd).getTime() !== new Date(selected.end).getTime();
 };
 
 export const buildSeriesOccurrencePatches = ({

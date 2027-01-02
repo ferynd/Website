@@ -3,6 +3,7 @@ import {
   addCalendarDays,
   addZonedMinutes,
   ambiguousChoiceForInstant,
+  assertPositiveInterval,
   buildEventInstants,
   compareCalendarDates,
   durationMinutes,
@@ -13,6 +14,7 @@ import {
   isValidTimeZone,
   minutesFromVisibleStart,
   overnightEndDate,
+  preserveMovedInterval,
   snapIsoToZonedIncrement,
   utcIsoToZonedParts,
   wallClockOnDate,
@@ -138,5 +140,17 @@ describe('validation and overnight positioning', () => {
       'America/New_York',
       '2026-11-01T05:30:00.000Z',
     )).toBe('earlier');
+  });
+
+  it('keeps a positive duration when a move lands both ends in a DST gap', () => {
+    const originalStart = zonedLocalToUtcIso('2026-03-08', '01:15', 'America/New_York');
+    const originalEnd = zonedLocalToUtcIso('2026-03-08', '01:45', 'America/New_York');
+    const collapsedStart = addZonedMinutes(originalStart, 60, 'America/New_York');
+    const collapsedEnd = addZonedMinutes(originalEnd, 60, 'America/New_York');
+    expect(collapsedStart).toBe(collapsedEnd);
+    const moved = preserveMovedInterval(originalStart, originalEnd, collapsedStart, collapsedEnd);
+    expect(moved.end > moved.start).toBe(true);
+    expect(new Date(moved.end).getTime() - new Date(moved.start).getTime()).toBe(30 * 60_000);
+    expect(() => assertPositiveInterval(collapsedStart, collapsedEnd)).toThrow(ZonedTimeError);
   });
 });

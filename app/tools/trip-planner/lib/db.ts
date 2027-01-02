@@ -435,6 +435,7 @@ export const appendChangelogEntry = async (
 ): Promise<void> => {
   const payload = stripUndefined({
     ...entry,
+    details: entry.details ? stripUndefined(entry.details) : undefined,
     ts: entry.ts ?? serverTimestamp(),
   });
   await addDoc(plannerChangelogCol(plannerId), payload);

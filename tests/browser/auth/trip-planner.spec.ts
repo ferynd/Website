@@ -155,6 +155,39 @@ test.describe('Trip Planner timezone, recurrence, and local state', () => {
     await expect(page.getByRole('heading', { name: 'Add itinerary item' })).toHaveCount(0);
   });
 
+  test('editing a later fall-back occurrence keeps the later choice selected', async ({ page }) => {
+    const stamp = Date.now();
+    await signInPlanner(page);
+    await createPlanner(page, {
+      name: `Later DST ${stamp}`,
+      startDate: '2026-11-01',
+      endDate: '2026-11-02',
+      timezone: 'America/New_York',
+    });
+    const day = page.getByRole('gridcell', { name: 'Itinerary for 2026-11-01' });
+    await day.getByRole('button', { name: 'Block' }).first().click();
+    await page.getByLabel('Title').fill(`Later ${stamp}`);
+    await page.getByLabel('Start time').fill('01:30');
+    await page.getByLabel('End time').fill('02:30');
+    const laterOccurrence = page.getByLabel('Use the later occurrence');
+    await expect(laterOccurrence).toBeVisible();
+    await laterOccurrence.scrollIntoViewIfNeeded();
+    await laterOccurrence.check({ force: true });
+    await expect(laterOccurrence).toBeChecked();
+    await page.getByRole('button', { name: 'Save item' }).click();
+    await expect(page.getByRole('heading', { name: 'Add itinerary item' })).toHaveCount(0);
+    await expect(page.getByText(`Later ${stamp}`)).toBeVisible();
+    await page.getByText(`Later ${stamp}`).click();
+    await expect(page.getByRole('heading', { name: 'Edit itinerary item' })).toBeVisible();
+    await expect(page.getByLabel('Use the later occurrence')).toBeChecked();
+    await page.getByLabel('Title').fill(`Later edited ${stamp}`);
+    await page.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(page.getByRole('heading', { name: 'Edit itinerary item' })).toHaveCount(0);
+    await expect(page.getByText(`Later edited ${stamp}`)).toBeVisible();
+    await page.getByText(`Later edited ${stamp}`).click();
+    await expect(page.getByLabel('Use the later occurrence')).toBeChecked();
+  });
+
   test('a remembered missing planner recovers to an accessible planner', async ({ page }) => {
     const stamp = Date.now();
     await signInPlanner(page);
