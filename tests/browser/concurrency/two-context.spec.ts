@@ -8,6 +8,7 @@ import {
 } from '../helpers/auth';
 import { PERSONAS } from '../helpers/personas';
 import { recipeJson } from '../helpers/recipe';
+import { addBlock, createPlanner, openPlanner, signInPlanner } from '../helpers/planner';
 
 async function importAndSave(page: Page, name: string): Promise<void> {
   await page.goto('/tools/recipe-standardizer');
@@ -255,6 +256,57 @@ test.describe('two-context concurrency', () => {
     await expect(pendingEmpty).toBeVisible();
     await owner.close();
     await member.close();
+  });
+
+  test('concurrent Trip Planner events and participants both persist', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const stamp = Date.now();
+    const plannerName = `Concurrent Planner ${stamp}`;
+    const setup = await browser.newContext();
+    const setupPage = await setup.newPage();
+    await signInPlanner(setupPage);
+    await createPlanner(setupPage, {
+      name: plannerName,
+      startDate: '2024-05-20',
+      endDate: '2024-05-21',
+      timezone: 'Asia/Tokyo',
+    });
+    await setup.close();
+
+    const first = await browser.newContext();
+    const second = await browser.newContext();
+    const pageA = await first.newPage();
+    const pageB = await second.newPage();
+    await Promise.all([signInPlanner(pageA), signInPlanner(pageB)]);
+    await Promise.all([
+      openPlanner(pageA, plannerName),
+      openPlanner(pageB, plannerName),
+    ]);
+    await Promise.all([
+      addBlock(pageA, { dayDate: '2024-05-20', title: `Event A ${stamp}`, start: '09:00', end: '10:00' }),
+      addBlock(pageB, { dayDate: '2024-05-20', title: `Event B ${stamp}`, start: '11:00', end: '12:00' }),
+    ]);
+    await Promise.all([
+      pageA.getByLabel('Participant name').fill(`Alex ${stamp}`),
+      pageB.getByLabel('Participant name').fill(`Blair ${stamp}`),
+    ]);
+    await Promise.all([
+      pageA.getByRole('button', { name: 'Add participant' }).click(),
+      pageB.getByRole('button', { name: 'Add participant' }).click(),
+    ]);
+    await expect(pageA.getByText(`Alex ${stamp}`, { exact: true })).toBeVisible();
+    await expect(pageB.getByText(`Blair ${stamp}`, { exact: true })).toBeVisible();
+    await expect(pageA.getByText(`Blair ${stamp}`, { exact: true })).toBeVisible();
+    await expect(pageB.getByText(`Alex ${stamp}`, { exact: true })).toBeVisible();
+    await pageA.reload();
+    await signInPlanner(pageA);
+    await openPlanner(pageA, plannerName);
+    await expect(pageA.getByText(`Event A ${stamp}`)).toBeVisible();
+    await expect(pageA.getByText(`Event B ${stamp}`)).toBeVisible();
+    await expect(pageA.getByText(`Alex ${stamp}`, { exact: true })).toBeVisible();
+    await expect(pageA.getByText(`Blair ${stamp}`, { exact: true })).toBeVisible();
+    await first.close();
+    await second.close();
   });
 });
 

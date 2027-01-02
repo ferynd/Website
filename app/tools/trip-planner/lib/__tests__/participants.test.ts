@@ -17,6 +17,17 @@ describe('Trip Planner participant transactions', () => {
     expect(next.participantUids).toEqual(['a', 'b']);
   });
 
+  it('seeds a missing participants array from participantUids before adding', () => {
+    const next = addPlannerParticipant(
+      undefined,
+      ['owner'],
+      { uid: 'guest', displayName: 'Guest', role: 'viewer' },
+      'owner',
+    );
+    expect(next.participants.map((row) => row.uid)).toEqual(['owner', 'guest']);
+    expect(next.participantUids).toEqual(['owner', 'guest']);
+  });
+
   it('renames from the server list and refuses a missing participant', () => {
     expect(renamePlannerParticipant(
       [{ uid: 'a', displayName: 'Ada', role: 'editor' }],

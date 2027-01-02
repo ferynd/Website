@@ -196,6 +196,14 @@
         "lines": 95
       },
       {
+        "suite": "unit-core",
+        "path": "app/tools/trip-planner/lib/zonedTime.ts",
+        "statements": 85,
+        "branches": 75,
+        "functions": 90,
+        "lines": 85
+      },
+      {
         "suite": "unit-calorie-tracker",
         "path": "public/shared/nutrition/calculate.js",
         "statements": 90,
@@ -313,7 +321,8 @@
       "suites": [
         "unit-core",
         "rules-emulator",
-        "browser-auth"
+        "browser-auth",
+        "concurrency"
       ]
     },
     {

@@ -19,13 +19,15 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
   type CollectionReference,
   type DocumentReference,
   type FirestoreError,
 } from 'firebase/firestore';
 import { auth, db, isAdmin } from './firebase';
-import type { Idea, Planner, PlannerEvent, PlannerSettings } from './types';
+import { enumeratePlannerDays } from './plannerDays';
+import type { Idea, Planner, PlannerEvent, PlannerParticipant, PlannerSettings } from './types';
 
 type FirestoreUnsubscribe = () => void;
 
@@ -72,6 +74,7 @@ export interface CreatePlannerInput {
   endDate: string;
   timezone: string;
   ownerUid: string;
+  ownerDisplayName?: string;
   settings?: Partial<PlannerSettings>;
 }
 
@@ -81,6 +84,7 @@ export const createPlanner = async ({
   endDate,
   timezone,
   ownerUid,
+  ownerDisplayName,
   settings,
 }: CreatePlannerInput): Promise<DocumentReference> => {
   const ref = doc(plannersCol());
@@ -89,20 +93,48 @@ export const createPlanner = async ({
     visibleHours: settings?.visibleHours ?? { start: 6, end: 22 },
     timezone: settings?.timezone ?? timezone,
   };
+  const { dayOrder, days } = enumeratePlannerDays(startDate.slice(0, 10), endDate.slice(0, 10));
+  const owner: PlannerParticipant = {
+    uid: ownerUid,
+    displayName: ownerDisplayName?.trim() || 'Owner',
+    role: 'owner',
+  };
 
   await setDoc(ref, {
     name,
     ownerUid,
     participantUids: [ownerUid],
+    participants: [owner],
     startDate,
     endDate,
     timezone,
     settings: initialSettings,
+    dayOrder,
+    days,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
 
   return ref;
+};
+
+export const watchUserPlanners = (
+  uid: string,
+  onData: (planners: Planner[], error?: FirestoreError) => void,
+): FirestoreUnsubscribe => {
+  const q = query(plannersCol(), where('participantUids', 'array-contains', uid));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const planners = snapshot.docs.map((docSnap) => {
+        const data = docSnap.data() as Omit<Planner, 'id'>;
+        return { id: docSnap.id, ...data };
+      });
+      planners.sort((a, b) => a.name.localeCompare(b.name));
+      onData(planners);
+    },
+    (error) => onData([], error),
+  );
 };
 
 export const watchPlanner = (
@@ -216,6 +248,44 @@ export const addEvent = async (
   batch.update(plannerDoc(plannerId), { updatedAt: serverTimestamp() });
   await batch.commit();
   return eventId;
+};
+
+export const addEvents = async (
+  plannerId: string,
+  events: PlannerEvent[],
+  author: MutationAuthor,
+): Promise<string[]> => {
+  if (events.length === 0) return [];
+  if (events.length > 499) {
+    throw new Error('Too many events to create in one write');
+  }
+  const eventIds = events.map((event) => event.id || crypto.randomUUID());
+  const batch = writeBatch(db);
+  events.forEach((event, index) => {
+    const eventId = eventIds[index];
+    const startISO = (event as unknown as Record<string, unknown>).startISO ?? event.start;
+    const endISO = (event as unknown as Record<string, unknown>).endISO ?? event.end;
+    if (typeof startISO !== 'string' || typeof endISO !== 'string') {
+      throw new Error('Events must include start and end timestamps');
+    }
+    batch.set(plannerEventDoc(plannerId, eventId), stripUndefined({
+      ...event,
+      id: undefined,
+      plannerId,
+      start: startISO,
+      end: endISO,
+      startISO,
+      endISO,
+      images: ensureStringArray((event as unknown as Record<string, unknown>).images),
+      createdBy: author.uid,
+      createdByEmail: author.email ?? undefined,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }));
+  });
+  batch.update(plannerDoc(plannerId), { updatedAt: serverTimestamp() });
+  await batch.commit();
+  return eventIds;
 };
 
 export const updateEvent = async (
@@ -403,6 +473,7 @@ export const appendChangelogEntry = async (
 ): Promise<void> => {
   const payload = stripUndefined({
     ...entry,
+    details: entry.details ? stripUndefined(entry.details) : undefined,
     ts: entry.ts ?? serverTimestamp(),
   });
   await addDoc(plannerChangelogCol(plannerId), payload);
