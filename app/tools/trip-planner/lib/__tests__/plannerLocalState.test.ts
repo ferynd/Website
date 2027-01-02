@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   emptyPlannerLocalState,
+  plannerMatchesActiveId,
   reconcilePlannerLocalState,
+  reusePendingCreateEvents,
   resetPlannerLocalState,
   writeTargetsCurrentPlanner,
 } from '../plannerLocalState';
@@ -37,5 +39,27 @@ describe('planner-local state isolation', () => {
   it('refuses a write aimed at a planner that is no longer selected', () => {
     expect(writeTargetsCurrentPlanner('planner-b', 'planner-a')).toBe(false);
     expect(writeTargetsCurrentPlanner('planner-b', 'planner-b')).toBe(true);
+  });
+
+  it('hides a stale planner document after the selected planner changes', () => {
+    expect(plannerMatchesActiveId({ id: 'planner-a' }, 'planner-b')).toBe(false);
+    expect(plannerMatchesActiveId({ id: 'planner-b' }, 'planner-b')).toBe(true);
+    expect(plannerMatchesActiveId(null, 'planner-b')).toBe(false);
+  });
+
+  it('reuses committed occurrence ids when a create is retried', () => {
+    const pending = [
+      { id: 'occ-1', groupId: 'series-1', title: 'Old' },
+      { id: 'occ-2', groupId: 'series-1', title: 'Old' },
+    ];
+    const derived = [
+      { id: 'new-1', groupId: 'series-2', title: 'Updated' },
+      { id: 'new-2', groupId: 'series-2', title: 'Updated' },
+    ];
+    expect(reusePendingCreateEvents(pending, derived)).toEqual([
+      { id: 'occ-1', groupId: 'series-1', title: 'Updated' },
+      { id: 'occ-2', groupId: 'series-1', title: 'Updated' },
+    ]);
+    expect(reusePendingCreateEvents(pending, derived.slice(0, 1))).toEqual(derived.slice(0, 1));
   });
 });

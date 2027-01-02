@@ -46,6 +46,7 @@ import {
 import type { CreatePlannerInput, CostTrackerSeed } from './lib/db';
 import {
   addEvent,
+  addEvents,
   addIdea,
   createAndLinkCostTracker,
   createPlanner,
@@ -148,6 +149,7 @@ interface PlanContextValue {
   updateParticipant: (uid: string, name: string) => Promise<void>;
   deleteParticipant: (uid: string) => Promise<void>;
   addActivity: (event: PlannerEvent) => Promise<string>;
+  addPlannerEvents: (events: PlannerEvent[]) => Promise<string[]>;
   updateEvent: (
     eventId: string,
     patch: Partial<PlannerEvent>,
@@ -370,6 +372,7 @@ export const PlanProvider = ({
       }
       return undefined;
     }
+    setPlanner((current) => (current?.id === activePlannerId ? current : null));
     setPlannerDocReady(false);
     let receivedPlanner = false;
     let cancelled = false;
@@ -766,6 +769,26 @@ export const PlanProvider = ({
   const addActivity = useCallback(
     async (event: PlannerEvent) => createPlannerEvent(event),
     [createPlannerEvent],
+  );
+
+  const addPlannerEvents = useCallback(
+    async (eventsToCreate: PlannerEvent[]) => {
+      const actor = requireActor();
+      const plannerRef = ensurePlannerId();
+      for (const event of eventsToCreate) {
+        assertPositiveInterval(event.start, event.end);
+      }
+      const eventIds = await addEvents(plannerRef, eventsToCreate, {
+        uid: actor.uid,
+        email: actor.email ?? undefined,
+      });
+      await appendAuditAfterCommit('Event', {
+        type: 'planner.event.series.create',
+        details: { eventIds, count: eventIds.length },
+      });
+      return eventIds;
+    },
+    [appendAuditAfterCommit, ensurePlannerId, requireActor],
   );
 
   const updateEvent = useCallback(
@@ -1206,6 +1229,7 @@ export const PlanProvider = ({
       updateParticipant,
       deleteParticipant,
       addActivity,
+      addPlannerEvents,
       updateEvent,
       updateActivity,
       deleteEvent,
@@ -1246,6 +1270,7 @@ export const PlanProvider = ({
       updateParticipant,
       deleteParticipant,
       addActivity,
+      addPlannerEvents,
       updateEvent,
       updateActivity,
       deleteEvent,

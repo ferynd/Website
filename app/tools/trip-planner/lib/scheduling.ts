@@ -3,7 +3,6 @@
 /* ------------------------------------------------------------ */
 
 import {
-  addZonedMinutes,
   durationMinutes,
   snapIsoToZonedIncrement,
   zonedLocalToUtcIso,
@@ -36,11 +35,16 @@ const clampToIncrement = (iso: string, incrementMinutes: number, timeZone: strin
   if (!roundUp) {
     return snapIsoToZonedIncrement(iso, timeZone, incrementMinutes);
   }
-  const snapped = snapIsoToZonedIncrement(iso, timeZone, incrementMinutes);
-  if (new Date(snapped).getTime() >= new Date(iso).getTime()) {
-    return snapped;
+  let snapped = snapIsoToZonedIncrement(iso, timeZone, incrementMinutes);
+  const inputMs = new Date(iso).getTime();
+  let guard = 0;
+  while (new Date(snapped).getTime() < inputMs && guard < 96) {
+    const advanced = new Date(new Date(snapped).getTime() + incrementMinutes * 60_000).toISOString();
+    const next = snapIsoToZonedIncrement(advanced, timeZone, incrementMinutes);
+    snapped = new Date(next).getTime() > new Date(snapped).getTime() ? next : advanced;
+    guard += 1;
   }
-  return addZonedMinutes(snapped, incrementMinutes, timeZone);
+  return snapped;
 };
 
 const addElapsedMinutes = (iso: string, minutes: number) =>

@@ -95,4 +95,19 @@ describe('computeIdeaSlot', () => {
     expect(result.end.getTime() - result.start.getTime()).toBe(180 * 60_000);
     expect(result.end.getTime()).toBeLessThanOrEqual(new Date(existingStart).getTime());
   });
+
+  it('does not round a later fall-back end backward into the existing event', () => {
+    const result = computeIdeaSlot({
+      dayDate: '2026-11-01',
+      visibleStartHour: 0,
+      visibleEndHour: 4,
+      incrementMinutes: 30,
+      durationMinutes: 30,
+      timeZone: 'America/New_York',
+      existingEvents: [{ start: '2026-11-01T04:00:00.000Z', end: '2026-11-01T06:00:00.000Z' }],
+    });
+    expect(result.start.toISOString()).toBe('2026-11-01T06:00:00.000Z');
+    expect(result.end.toISOString()).toBe('2026-11-01T06:30:00.000Z');
+    expect(result.start.getTime()).toBeGreaterThanOrEqual(new Date('2026-11-01T06:00:00.000Z').getTime());
+  });
 });

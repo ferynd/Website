@@ -39,7 +39,7 @@ import {
 } from './lib/config';
 import { derivePlannerDays } from './lib/plannerDays';
 import { expandDailyRecurrence } from './lib/recurrence';
-import { writeTargetsCurrentPlanner } from './lib/plannerLocalState';
+import { plannerMatchesActiveId, reusePendingCreateEvents, writeTargetsCurrentPlanner } from './lib/plannerLocalState';
 import { auth, isAdmin as isAdminUser } from './lib/firebase';
 import { computeIdeaSlot } from './lib/scheduling';
 import { plannerChangelogCol } from './lib/db';
@@ -277,6 +277,7 @@ const TripPlannerShell = () => {
     activityIdeas,
     daySchedules,
     addActivity,
+    addPlannerEvents,
     addBlock,
     addTravel,
     updateEvent,
@@ -323,6 +324,7 @@ const TripPlannerShell = () => {
   const [showAuditLog, setShowAuditLog] = useState(false);
   const plannerIdentityRef = useRef<string | null>(null);
   const modalPlannerIdRef = useRef<string | null>(null);
+  const pendingCreateRef = useRef<PlannerEvent[] | null>(null);
 
   useEffect(() => {
     const nextPlannerId = planner?.id ?? null;
@@ -337,6 +339,7 @@ const TripPlannerShell = () => {
       setPrefillIdea(undefined);
       setShowSettingsPanel(false);
       setShowAuditLog(false);
+      pendingCreateRef.current = null;
       return;
     }
     if (!planner) {
@@ -385,7 +388,7 @@ const TripPlannerShell = () => {
   }, [getAdminTripsList, isAdminUserFlag]);
 
   const plannerWithDays: Planner | null = useMemo(() => {
-    if (!planner) return null;
+    if (!plannerMatchesActiveId(planner, plannerId)) return null;
     const derived = derivePlannerDays(planner);
     const derivedDayOrder =
       derived.dayOrder.length > 0
@@ -401,7 +404,7 @@ const TripPlannerShell = () => {
       }
     }
     return { ...planner, dayOrder: derivedDayOrder, days: derivedDays };
-  }, [planner, daySchedules]);
+  }, [planner, plannerId, daySchedules]);
 
   const settings: PlannerSettings = useMemo(() => {
     if (plannerWithDays?.settings) return plannerWithDays.settings;
@@ -465,6 +468,7 @@ const TripPlannerShell = () => {
     setAddModalOpen(false);
     setPrefillIdea(undefined);
     setEditingEvent(null);
+    pendingCreateRef.current = null;
   }, []);
 
   const deriveRecurrenceEvents = useCallback(
@@ -564,19 +568,25 @@ const TripPlannerShell = () => {
           return;
         }
 
-        const eventsToSave = deriveRecurrenceEvents(draft).map((event) =>
+        const derivedEvents = deriveRecurrenceEvents(draft).map((event) =>
           event.type === 'activity' && draft.images?.length
             ? { ...event, images: [...(event.images ?? []), ...draft.images] }
             : event,
         );
+        const eventsToSave = reusePendingCreateEvents(pendingCreateRef.current, derivedEvents);
+        pendingCreateRef.current = eventsToSave;
 
-        for (const event of eventsToSave) {
-          if (event.type === 'activity') {
-            await addActivity(event);
-          } else if (event.type === 'travel') {
-            await addTravel({ ...event, travelMode: event.travelMode ?? 'other' });
-          } else {
-            await addBlock(event);
+        if (eventsToSave.length > 1) {
+          await addPlannerEvents(eventsToSave);
+        } else {
+          for (const event of eventsToSave) {
+            if (event.type === 'activity') {
+              await addActivity(event);
+            } else if (event.type === 'travel') {
+              await addTravel({ ...event, travelMode: event.travelMode ?? 'other' });
+            } else {
+              await addBlock(event);
+            }
           }
         }
         closeAddItemModal();
@@ -587,6 +597,7 @@ const TripPlannerShell = () => {
     },
     [
       addActivity,
+      addPlannerEvents,
       addBlock,
       addTravel,
       closeAddItemModal,
@@ -797,7 +808,7 @@ const TripPlannerShell = () => {
     );
   }
 
-  if (plannerId && !planner && !showCreatePlanner) {
+  if (plannerId && !plannerMatchesActiveId(planner, plannerId) && !showCreatePlanner) {
     return (
       <main className="bg-bg text-text min-h-dvh">
         <Nav />

@@ -85,6 +85,18 @@ describe('drag and snap helpers', () => {
     );
     expect(snapIsoToZonedIncrement('not-an-instant', 'Asia/Tokyo', 0)).toBe('not-an-instant');
   });
+
+  it('keeps the later fall-back occurrence when snapping an aligned instant', () => {
+    expect(snapIsoToZonedIncrement('2026-11-01T06:00:00.000Z', 'America/New_York', 30)).toBe(
+      '2026-11-01T06:00:00.000Z',
+    );
+    expect(snapIsoToZonedIncrement('2026-11-01T05:00:00.000Z', 'America/New_York', 30)).toBe(
+      '2026-11-01T05:00:00.000Z',
+    );
+    expect(snapIsoToZonedIncrement('2026-11-01T06:10:00.000Z', 'America/New_York', 30)).toBe(
+      '2026-11-01T06:00:00.000Z',
+    );
+  });
 });
 
 describe('validation and overnight positioning', () => {

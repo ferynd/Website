@@ -317,7 +317,15 @@ export const snapIsoToZonedIncrement = (
   const date = addCalendarDays(parts.date, dayDelta);
   const hour = Math.floor(snappedMinute / 60);
   const minute = snappedMinute % 60;
-  return zonedLocalToUtcIso(date, `${pad(hour)}:${pad(minute)}`, timeZone, { nonexistent: 'next' });
+  const snappedClock = `${pad(hour)}:${pad(minute)}`;
+  const sourceAmbiguous = ambiguousChoiceForInstant(parts.date, parts.time, timeZone, iso);
+  const snappedAmbiguous = inspectLocalTime(date, snappedClock, timeZone).status === 'ambiguous'
+    ? (sourceAmbiguous ?? 'earlier')
+    : undefined;
+  return zonedLocalToUtcIso(date, snappedClock, timeZone, {
+    nonexistent: 'next',
+    ambiguous: snappedAmbiguous,
+  });
 };
 
 export const minutesFromVisibleStart = (

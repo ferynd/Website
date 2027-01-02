@@ -250,6 +250,44 @@ export const addEvent = async (
   return eventId;
 };
 
+export const addEvents = async (
+  plannerId: string,
+  events: PlannerEvent[],
+  author: MutationAuthor,
+): Promise<string[]> => {
+  if (events.length === 0) return [];
+  if (events.length > 499) {
+    throw new Error('Too many events to create in one write');
+  }
+  const eventIds = events.map((event) => event.id || crypto.randomUUID());
+  const batch = writeBatch(db);
+  events.forEach((event, index) => {
+    const eventId = eventIds[index];
+    const startISO = (event as unknown as Record<string, unknown>).startISO ?? event.start;
+    const endISO = (event as unknown as Record<string, unknown>).endISO ?? event.end;
+    if (typeof startISO !== 'string' || typeof endISO !== 'string') {
+      throw new Error('Events must include start and end timestamps');
+    }
+    batch.set(plannerEventDoc(plannerId, eventId), stripUndefined({
+      ...event,
+      id: undefined,
+      plannerId,
+      start: startISO,
+      end: endISO,
+      startISO,
+      endISO,
+      images: ensureStringArray((event as unknown as Record<string, unknown>).images),
+      createdBy: author.uid,
+      createdByEmail: author.email ?? undefined,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }));
+  });
+  batch.update(plannerDoc(plannerId), { updatedAt: serverTimestamp() });
+  await batch.commit();
+  return eventIds;
+};
+
 export const updateEvent = async (
   plannerId: string,
   eventId: string,

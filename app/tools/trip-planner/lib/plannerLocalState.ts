@@ -57,3 +57,20 @@ export const writeTargetsCurrentPlanner = (
   activePlannerId: string | null,
   intendedPlannerId: string | null,
 ): boolean => Boolean(activePlannerId && intendedPlannerId && activePlannerId === intendedPlannerId);
+
+export const plannerMatchesActiveId = (
+  planner: { id: string } | null | undefined,
+  activePlannerId: string | null,
+): boolean => Boolean(planner && activePlannerId && planner.id === activePlannerId);
+
+export const reusePendingCreateEvents = <T extends { id?: string; groupId?: string }>(
+  pending: T[] | null,
+  derived: T[],
+): T[] => {
+  if (!pending || pending.length !== derived.length) return derived;
+  return derived.map((event, index) => ({
+    ...event,
+    id: pending[index].id ?? event.id,
+    ...(pending[index].groupId ? { groupId: pending[index].groupId } : {}),
+  }));
+};
